@@ -3,12 +3,20 @@ import { Configuration, CountryCode, PlaidApi, PlaidEnvironments, Products } fro
 
 let client: PlaidApi | null = null;
 
+/** Env values pasted from a dashboard often carry spaces, newlines or quotes. */
+function clean(v: string | undefined) {
+  return (v ?? "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
 export function plaid(): PlaidApi {
   if (client) return client;
-  const env = (process.env.PLAID_ENV || "sandbox") as keyof typeof PlaidEnvironments;
-  const clientId = process.env.PLAID_CLIENT_ID;
-  const secret = process.env.PLAID_SECRET;
+  const env = (clean(process.env.PLAID_ENV) || "sandbox") as keyof typeof PlaidEnvironments;
+  const clientId = clean(process.env.PLAID_CLIENT_ID);
+  const secret = clean(process.env.PLAID_SECRET);
   if (!clientId || !secret) throw new Error("PLAID_CLIENT_ID and PLAID_SECRET must be set.");
+  if (!/^[a-f0-9]{24}$/i.test(clientId)) throw new Error("PLAID_CLIENT_ID doesn't look like a Plaid Client ID (24 letters/numbers). Re-paste it in Vercel.");
+  if (!/^[a-f0-9]{30}$/i.test(secret)) throw new Error("PLAID_SECRET doesn't look like a Plaid secret (30 letters/numbers). Re-paste it in Vercel.");
+  if (!(env in PlaidEnvironments)) throw new Error(`PLAID_ENV must be sandbox or production, not "${env}".`);
   client = new PlaidApi(
     new Configuration({
       basePath: PlaidEnvironments[env],
