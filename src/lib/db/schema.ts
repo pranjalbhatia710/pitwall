@@ -1,0 +1,103 @@
+import {
+  pgTable,
+  text,
+  numeric,
+  boolean,
+  timestamp,
+  date,
+  integer,
+  serial,
+  index,
+} from "drizzle-orm/pg-core";
+
+const money = (name: string) =>
+  numeric(name, { precision: 14, scale: 2, mode: "number" });
+
+/** One row per bank login connected through Plaid ("Item" in Plaid terms). */
+export const plaidItems = pgTable("plaid_items", {
+  itemId: text("item_id").primaryKey(),
+  accessTokenEnc: text("access_token_enc").notNull(),
+  institutionId: text("institution_id"),
+  institutionName: text("institution_name"),
+  cursor: text("cursor"),
+  status: text("status").notNull().default("ok"), // ok | login_required | error
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+});
+
+export const accounts = pgTable("accounts", {
+  accountId: text("account_id").primaryKey(),
+  itemId: text("item_id")
+    .notNull()
+    .references(() => plaidItems.itemId, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  officialName: text("official_name"),
+  mask: text("mask"),
+  type: text("type").notNull(), // depository | credit | loan | investment | other
+  subtype: text("subtype"),
+  current: money("current"),
+  available: money("available"),
+  creditLimit: money("credit_limit"),
+  currency: text("currency"),
+  hidden: boolean("hidden").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const trips = pgTable("trips", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Plaid convention: amount > 0 is money leaving the account, < 0 is money coming in. */
+export const transactions = pgTable(
+  "transactions",
+  {
+    transactionId: text("transaction_id").primaryKey(),
+    accountId: text("account_id")
+      .notNull()
+      .references(() => accounts.accountId, { onDelete: "cascade" }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => plaidItems.itemId, { onDelete: "cascade" }),
+    amount: money("amount").notNull(),
+    currency: text("currency"),
+    date: date("date").notNull(),
+    authorizedDate: date("authorized_date"),
+    name: text("name").notNull(),
+    merchantName: text("merchant_name"),
+    category: text("category"),
+    categoryDetailed: text("category_detailed"),
+    pending: boolean("pending").notNull().default(false),
+    city: text("city"),
+    region: text("region"),
+    country: text("country"),
+    channel: text("channel"), // online | in store | other
+    logoUrl: text("logo_url"),
+    categoryOverride: text("category_override"),
+    excluded: boolean("excluded").notNull().default(false),
+    tripId: integer("trip_id").references(() => trips.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("transactions_date_idx").on(t.date)],
+);
+
+export const budgets = pgTable("budgets", {
+  category: text("category").primaryKey(),
+  monthlyLimit: money("monthly_limit").notNull(),
+});
+
+export const subscriptionOverrides = pgTable("subscription_overrides", {
+  merchantKey: text("merchant_key").primaryKey(),
+  status: text("status").notNull(), // ignored | cancelled | confirmed
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const digestLog = pgTable("digest_log", {
+  day: date("day").primaryKey(),
+  subject: text("subject").notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+});

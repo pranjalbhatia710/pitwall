@@ -1,0 +1,69 @@
+# pitwall
+
+Your own Rocket Money. Open source, self-hosted, and free to run.
+
+- **Bank sync** through Plaid (read-only), every morning
+- **Spending** by day and category, with "your usual" as the benchmark
+- **Subscriptions** found from repeating charges, with price-hike and "charged after you cancelled" flags
+- **Budgets** that show your pace, not a "money left" number
+- **Trips**: what a trip really cost, and how your spending changed before vs. after
+- **Morning email** with yesterday, this week vs. your usual week, online orders, renewals, and balances
+
+Why it works the way it does: [docs/why.md](docs/why.md).
+
+## What it costs
+
+| Piece | Plan | Cost |
+|---|---|---|
+| Vercel (hosting + daily cron) | Hobby | $0 |
+| Neon (Postgres) | Free, no card | $0 |
+| Plaid (bank data) | Trial, up to 10 bank connections | $0 |
+| Resend (email) | Free, 100/day | $0 |
+
+## Setup (about 15 minutes)
+
+1. **Code:** push this repo to your GitHub.
+2. **Vercel:** Add New → Project → import the repo. Let the first deploy run (it skips the database step).
+3. **Database:** in the Vercel project, Storage → Create → **Neon** (free). This sets `DATABASE_URL`.
+4. **Plaid:** sign up at dashboard.plaid.com, apply for the **Trial plan**, then Developers → Keys.
+   Set `PLAID_CLIENT_ID`, `PLAID_SECRET` (the Production one) and `PLAID_ENV=production`.
+5. **Email (optional):** sign up at resend.com **with the address you want the email at**, create an API key.
+   Set `RESEND_API_KEY` and `DIGEST_TO`. Until you verify a domain, Resend only delivers to that sign-up address.
+6. **Secrets:** set `APP_PASSWORD` (what you type to log in), and `APP_SECRET` and `CRON_SECRET`
+   to two different long random strings (`openssl rand -base64 32`). Set `APP_URL` to your Vercel URL.
+7. **Redeploy** (Deployments → ⋯ → Redeploy). The build creates the tables.
+8. Open the app, log in, **Banks → Connect a bank**. You log in to your bank inside Plaid's window; pitwall only gets a token, stored encrypted.
+
+Every bank connection counts toward the Trial plan's 10, even if you delete it later. Connect each bank once.
+Never change `APP_SECRET` after connecting banks, or the stored tokens can't be read.
+
+The cron in `vercel.json` runs once a day at 12:00 UTC (Hobby fires it sometime in that hour): it syncs every bank and sends the email.
+
+All settings are listed in [.env.example](.env.example).
+
+## Run locally
+
+```bash
+cp .env.example .env.local   # use PLAID_ENV=sandbox and your Sandbox secret
+npm install
+npm run db:migrate
+npm run dev
+```
+
+In Sandbox, connect any bank with username `user_good` and password `pass_good`.
+
+## How the numbers work
+
+- **Spending** excludes moves between your own accounts, card payments and income. Refunds reduce it.
+- **Venmo / Zelle with friends** counts: paying a friend back is spending, being paid back offsets it. Cash-outs to your own bank don't count.
+- Any transaction can be recategorized or excluded from Spending.
+- **Subscriptions** need repeat charges at a steady interval and a steady amount (2 near-identical charges for monthly/yearly, otherwise 3+).
+- **Trips** include everything dated inside the trip plus anything you tag (like a flight booked earlier). Out-of-state, in-person charges are flagged as possible trips (`HOME_REGION`).
+
+## Stack
+
+Next.js 16 · Drizzle + Postgres · Plaid · Resend · Vitest. Tests: `npm test`.
+
+## License
+
+MIT

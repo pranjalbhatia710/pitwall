@@ -1,0 +1,137 @@
+"use client";
+
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useFormStatus } from "react-dom";
+import { usePlaidLink, type PlaidLinkOnSuccessMetadata } from "react-plaid-link";
+import { sendTestDigest } from "@/app/actions";
+
+const TOKEN_KEY = "pitwall_link_token";
+
+async function exchange(publicToken: string, meta: PlaidLinkOnSuccessMetadata) {
+  const res = await fetch("/api/plaid/exchange", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      publicToken,
+      institution: { id: meta.institution?.institution_id, name: meta.institution?.name },
+    }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not connect bank");
+}
+
+/** Opens Plaid Link. You type your bank login into Plaid's window; pitwall only receives a token. */
+export function ConnectBank({ itemId, label = "Connect a bank" }: { itemId?: string; label?: string }) {
+  const router = useRouter();
+  const [token, setToken] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const onSuccess = useCallback(
+    async (publicToken: string | null, meta: PlaidLinkOnSuccessMetadata) => {
+      localStorage.removeItem(TOKEN_KEY);
+      setBusy(false);
+      if (itemId) {
+        setStatus("Reconnected. Syncing…");
+        router.refresh();
+        return;
+      }
+      if (!publicToken) return setStatus("Plaid didn't return a token. Try again.");
+      setStatus(`Connecting ${meta.institution?.name ?? "bank"}…`);
+      try {
+        await exchange(publicToken, meta);
+        setStatus("Connected. Transactions can take a few minutes to appear the first time.");
+        router.refresh();
+      } catch (e) {
+        setStatus(e instanceof Error ? e.message : "Something went wrong");
+      }
+    },
+    [itemId, router],
+  );
+
+  const { open, ready } = usePlaidLink({ token, onSuccess, onExit: () => setBusy(false) });
+
+  useEffect(() => {
+    if (token && ready) open();
+  }, [token, ready, open]);
+
+  async function start() {
+    setBusy(true);
+    setStatus(null);
+    const res = await fetch("/api/plaid/link-token", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(itemId ? { itemId } : {}),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setBusy(false);
+      setStatus(body.error || "Could not start Plaid");
+      return;
+    }
+    localStorage.setItem(TOKEN_KEY, body.linkToken);
+    setToken(body.linkToken);
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button className={itemId ? "btn" : "btn btn-primary"} onClick={start} disabled={busy}>
+        {busy ? "Plaid is open…" : label}
+      </button>
+      {status ? <span className="text-xs text-ink-2">{status}</span> : null}
+    </div>
+  );
+}
+
+/** Finishes bank logins that bounce through the bank's own site (OAuth, e.g. Chase on mobile). */
+export function OAuthResume() {
+  const router = useRouter();
+  // Read once on mount; this page only renders in the browser after a bank redirect.
+  const [token] = useState<string | null>(() => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY)));
+  const [msg, setMsg] = useState("Finishing your bank connection…");
+  const { open, ready } = usePlaidLink({
+    token,
+    receivedRedirectUri: typeof window !== "undefined" ? window.location.href : undefined,
+    onSuccess: async (publicToken, meta) => {
+      localStorage.removeItem(TOKEN_KEY);
+      if (!publicToken) return setMsg("Plaid didn't return a token. Try again from Banks.");
+      try {
+        await exchange(publicToken, meta);
+        router.replace("/accounts");
+      } catch (e) {
+        setMsg(e instanceof Error ? e.message : "Something went wrong");
+      }
+    },
+    onExit: () => router.replace("/accounts"),
+  });
+  useEffect(() => {
+    if (token && ready) open();
+  }, [token, ready, open]);
+  return (
+    <p className="text-sm text-ink-2" suppressHydrationWarning>
+      {token ? msg : "No bank connection in progress."}
+    </p>
+  );
+}
+
+export function SubmitButton({ children, pendingText, className = "btn" }: { children: React.ReactNode; pendingText?: string; className?: string }) {
+  const { pending } = useFormStatus();
+  return (
+    <button className={className} disabled={pending}>
+      {pending ? pendingText ?? "Working…" : children}
+    </button>
+  );
+}
+
+export function TestDigestButton() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button className="btn" disabled={pending} onClick={() => start(async () => setMsg(await sendTestDigest()))}>
+        {pending ? "Sending…" : "Send today's email now"}
+      </button>
+      {msg ? <span className="text-xs text-ink-2">{msg}</span> : null}
+    </div>
+  );
+}

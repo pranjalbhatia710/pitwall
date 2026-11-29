@@ -1,0 +1,81 @@
+import "server-only";
+import { asc, desc, eq, gte } from "drizzle-orm";
+import { getDb, schema } from "./db";
+import type { Account, Budget, SubscriptionOverride, Trip, Txn } from "./types";
+
+const { transactions, accounts, plaidItems, budgets, trips, subscriptionOverrides } = schema;
+
+export async function getTxns(sinceDate: string): Promise<Txn[]> {
+  const rows = await getDb()
+    .select()
+    .from(transactions)
+    .where(gte(transactions.date, sinceDate))
+    .orderBy(desc(transactions.date));
+  return rows.map((r) => ({
+    id: r.transactionId,
+    accountId: r.accountId,
+    amount: r.amount,
+    date: r.date,
+    name: r.name,
+    merchant: r.merchantName,
+    category: r.category,
+    categoryDetailed: r.categoryDetailed,
+    categoryOverride: r.categoryOverride,
+    pending: r.pending,
+    region: r.region,
+    city: r.city,
+    channel: r.channel,
+    excluded: r.excluded,
+    tripId: r.tripId,
+    logoUrl: r.logoUrl,
+  }));
+}
+
+export async function getAccounts(): Promise<Account[]> {
+  const rows = await getDb()
+    .select({ a: accounts, institution: plaidItems.institutionName })
+    .from(accounts)
+    .leftJoin(plaidItems, eq(accounts.itemId, plaidItems.itemId))
+    .orderBy(asc(accounts.type), asc(accounts.name));
+  return rows.map(({ a, institution }) => ({
+    id: a.accountId,
+    name: a.name,
+    mask: a.mask,
+    type: a.type,
+    subtype: a.subtype,
+    current: a.current,
+    available: a.available,
+    creditLimit: a.creditLimit,
+    institution,
+    hidden: a.hidden,
+  }));
+}
+
+export async function getItems() {
+  return getDb().select({
+    itemId: plaidItems.itemId,
+    institutionName: plaidItems.institutionName,
+    status: plaidItems.status,
+    error: plaidItems.error,
+    lastSyncedAt: plaidItems.lastSyncedAt,
+    createdAt: plaidItems.createdAt,
+  }).from(plaidItems).orderBy(asc(plaidItems.createdAt));
+}
+
+export async function getBudgets(): Promise<Budget[]> {
+  return getDb().select().from(budgets).orderBy(asc(budgets.category));
+}
+
+export async function getTrips(): Promise<Trip[]> {
+  return getDb().select({ id: trips.id, name: trips.name, startDate: trips.startDate, endDate: trips.endDate }).from(trips).orderBy(desc(trips.startDate));
+}
+
+export async function getTrip(id: number): Promise<Trip | null> {
+  const [t] = await getDb().select({ id: trips.id, name: trips.name, startDate: trips.startDate, endDate: trips.endDate }).from(trips).where(eq(trips.id, id));
+  return t ?? null;
+}
+
+export async function getSubscriptionOverrides(): Promise<(SubscriptionOverride & { updatedAt: Date })[]> {
+  const rows = await getDb().select().from(subscriptionOverrides);
+  return rows.map((r) => ({ merchantKey: r.merchantKey, status: r.status as SubscriptionOverride["status"], updatedAt: r.updatedAt }));
+}

@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import { txn } from "../test-helpers";
+import { countsAsSpending, effectiveCategory, spend } from "../money";
+import { detectSubscriptions, merchantKey, upcomingRenewals } from "./subscriptions";
+import { budgetStatuses, monthToDate } from "./spending";
+import { detectTrips, tripSummary } from "./trips";
+import { balances, buildDigest } from "./digest";
+import { addDays, addMonths } from "../dates";
+
+describe("spending rules", () => {
+  it("ignores card payments, own transfers and paychecks but counts refunds", () => {
+    const list = [
+      txn({ amount: 50, date: "2026-11-01", category: "FOOD_AND_DRINK" }),
+      txn({ amount: -10, date: "2026-11-02", category: "FOOD_AND_DRINK" }), // refund
+      txn({ amount: 300, date: "2026-11-03", category: "LOAN_PAYMENTS", name: "BANK CREDIT CRD AUTOPAY" }),
+      txn({ amount: -900, date: "2026-11-04", category: "INCOME", name: "ACME CORP PAYROLL" }),
+      txn({ amount: 200, date: "2026-11-05", category: "TRANSFER_OUT", name: "Online Transfer to SAV" }),
+    ];
+    expect(spend(list)).toBe(40);
+  });
+
+  it("treats Venmo/Zelle with friends as spending, and being paid back as an offset", () => {
+    const paid = txn({ amount: 17, date: "2026-11-24", category: "TRANSFER_OUT", name: "Zelle payment to ALEX SAMPLE" });
+    const back = txn({ amount: -60, date: "2026-11-23", category: "TRANSFER_IN", name: "Zelle payment from ALEX SAMPLE" });
+    const cashout = txn({ amount: -100, date: "2026-11-23", category: "TRANSFER_IN", name: "VENMO CASHOUT" });
+    expect(effectiveCategory(paid)).toBe("P2P");
+    expect(effectiveCategory(back)).toBe("P2P");
+    expect(countsAsSpending(cashout)).toBe(false);
+    expect(spend([paid, back, cashout])).toBe(-43);
+  });
+
+  it("respects user overrides and exclusions", () => {
+    const t = txn({ amount: 25, date: "2026-11-01", category: "TRANSFER_OUT", categoryOverride: "ENTERTAINMENT" });
+    expect(countsAsSpending(t)).toBe(true);
+    expect(countsAsSpending({ ...t, excluded: true })).toBe(false);
+  });
+});
+
+describe("subscriptions", () => {
+  const monthly = (name: string, amounts: number[], start = "2026-06-03") =>
+    amounts.map((a, i) => txn({ amount: a, date: addMonths(start, i), merchant: name, category: "ENTERTAINMENT" }));
+
+  it("normalizes messy merchant strings", () => {
+    expect(merchantKey({ merchant: null, name: "SPOTIFY USA 877-778-1161" })).toBe(merchantKey({ merchant: "Spotify USA", name: "x" }));
+  });
+
+  it("finds a monthly subscription and flags a price increase", () => {
+    const subs = detectSubscriptions(monthly("Spotify", [11.99, 11.99, 11.99, 11.99, 12.99]), "2026-11-10");
+    expect(subs).toHaveLength(1);
+    expect(subs[0].cadence).toBe("monthly");
+    expect(subs[0].priceChange).toEqual({ from: 11.99, to: 12.99, date: "2026-10-03" });
+    expect(subs[0].nextDate).toBe("2026-11-03");
+    expect(subs[0].yearlyCost).toBeGreaterThan(140);
+  });
+
+  it("does not call random repeat shopping a subscription", () => {
+    const tacoBell = ["2026-10-01", "2026-10-09", "2026-10-30", "2026-11-02", "2026-11-20"].map((d, i) =>
+      txn({ amount: [8.4, 12.1, 6.5, 15.2, 9.9][i], date: d, merchant: "Taco Bell", category: "FOOD_AND_DRINK" }),
+    );
+    const amazon = ["2026-09-12", "2026-10-02", "2026-10-29", "2026-11-14"].map((d, i) => txn({ amount: [23, 71, 14, 40][i], date: d, merchant: "Amazon" }));
+    expect(detectSubscriptions([...tacoBell, ...amazon], "2026-11-28")).toHaveLength(0);
+  });
+
+  it("drops stale subscriptions and hides ignored ones", () => {
+    const old = monthly("Hulu", [7.99, 7.99, 7.99], "2026-01-05");
+    expect(detectSubscriptions(old, "2026-11-28")).toHaveLength(0);
+    const live = monthly("Netflix", [15.49, 15.49, 15.49]);
+    expect(detectSubscriptions(live, "2026-08-20", [{ merchantKey: "netflix", status: "ignored" }])).toHaveLength(0);
+  });
+
+  it("lists renewals in the next few days", () => {
+    const subs = detectSubscriptions(monthly("Notion", [10, 10, 10]), "2026-08-31");
+    expect(upcomingRenewals(subs, "2026-08-31", 3).map((s) => s.name)).toEqual(["Notion"]);
+  });
+});
+
+describe("budgets and pace", () => {
+  it("computes month-to-date, pace and budget state", () => {
+    const list = Array.from({ length: 10 }, (_, i) => txn({ amount: 20, date: addDays("2026-11-01", i), category: "FOOD_AND_DRINK" }));
+    const m = monthToDate(list, "2026-11-10");
+    expect(m.spent).toBe(200);
+    expect(m.projected).toBe(600);
+    const [b] = budgetStatuses(list, [{ category: "FOOD_AND_DRINK", monthlyLimit: 300 }], "2026-11-10");
+    expect(b.state).toBe("warn"); // 67% spent but on pace for 600
+    const [b2] = budgetStatuses(list, [{ category: "FOOD_AND_DRINK", monthlyLimit: 150 }], "2026-11-10");
+    expect(b2.state).toBe("over");
+  });
+});
+
+describe("trips", () => {
+  const home = Array.from({ length: 40 }, (_, i) => txn({ amount: 15, date: addDays("2026-10-25", i), region: "IN", category: "FOOD_AND_DRINK" }))
+    .filter((t) => t.date < "2026-11-23" || t.date > "2026-11-27");
+  const awayTrip = [
+    txn({ amount: 32, date: "2026-11-24", region: "FL", city: "Sample City", category: "FOOD_AND_DRINK" }),
+    txn({ amount: 53, date: "2026-11-25", region: "FL", city: "Sample City", category: "ENTERTAINMENT" }),
+    txn({ amount: 18, date: "2026-11-26", region: "FL", city: "Sample Town", category: "TRANSPORTATION" }),
+  ];
+  const flight = txn({ amount: 120, date: "2026-11-22", merchant: "Sample Airlines", category: "TRAVEL", channel: "online" });
+
+  it("detects a run of out-of-state charges", () => {
+    const found = detectTrips([...home, ...awayTrip], "IN");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ startDate: "2026-11-24", endDate: "2026-11-26", regions: ["FL"], total: 103 });
+  });
+
+  it("totals a trip, suggests the flight, and compares before vs after", () => {
+    const trip = { id: 1, name: "Beach trip", startDate: "2026-11-23", endDate: "2026-11-27" };
+    const s = tripSummary(trip, [...home, ...awayTrip, flight], "2026-12-15");
+    expect(s.duringTotal).toBe(103);
+    expect(s.suggestions.map((t) => t.merchant)).toEqual(["Sample Airlines"]);
+    expect(s.before.perDay).toBeGreaterThan(14);
+
+    const tagged = tripSummary(trip, [...home, ...awayTrip, { ...flight, tripId: 1 }], "2026-12-15");
+    expect(tagged.total).toBe(223);
+    expect(tagged.taggedTotal).toBe(120);
+    expect(tagged.suggestions).toHaveLength(0);
+  });
+});
+
+describe("digest", () => {
+  it("builds a short, benchmarked summary", () => {
+    const today = "2026-11-30"; // a Monday
+    const list = [
+      ...Array.from({ length: 70 }, (_, i) => txn({ amount: 20, date: addDays("2026-09-20", i), category: "FOOD_AND_DRINK" })),
+      txn({ amount: 64, date: "2026-11-29", merchant: "Amazon", channel: "online" }),
+      txn({ amount: 12, date: "2026-11-28", merchant: "Amazon", channel: "online" }),
+    ];
+    const accounts = [
+      { id: "c", name: "Checking", mask: "0001", type: "depository", subtype: "checking", current: 80, available: 60, creditLimit: null, institution: "Sample Bank", hidden: false },
+      { id: "cc", name: "Card", mask: "0002", type: "credit", subtype: "credit card", current: 250, available: null, creditLimit: 1000, institution: "Sample Bank", hidden: false },
+    ];
+    const d = buildDigest({ today, txns: list, accounts, budgets: [{ category: "FOOD_AND_DRINK", monthlyLimit: 300 }], subscriptions: [] });
+    expect(d.data.yesterday.total).toBe(64);
+    expect(d.data.online).toMatchObject({ count: 2, total: 76, topMerchant: "Amazon", topCount: 2 });
+    expect(d.data.lowCash).toBe(true);
+    expect(d.text).toContain("MONDAY CHECK-IN");
+    expect(d.text).toContain("vs your usual week");
+    expect(d.subject).toMatch(/^\$64\.00 yesterday/);
+    expect(balances(accounts).netWorth).toBe(-190);
+  });
+});
