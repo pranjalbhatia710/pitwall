@@ -29,7 +29,8 @@ export function weeklyIncome(txns: Txn[], today: string) {
 
 /** Banks often name accounts in capitals ("CHASE SAVINGS"); say it like a person would. */
 function nice(name: string) {
-  return name === name.toUpperCase() ? name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : name;
+  // Long all-caps words become Title Case; short ones (HYSA, IRA) are acronyms and stay.
+  return name.replace(/\b[A-Z]{5,}\b/g, (w) => w[0] + w.slice(1).toLowerCase());
 }
 
 export function nextMove(x: {
