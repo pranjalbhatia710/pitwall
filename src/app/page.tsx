@@ -36,11 +36,13 @@ async function Home() {
   const [o, items, saved] = await Promise.all([loadOverview(), getItems(), getTrips()]);
   if (!items.length) return <Onboarding />;
 
-  const { today, txns, accounts, budgets, subscriptions, setAsideTotal, extraCash, aims } = o;
+  const { today, txns, accounts, budgets, subscriptions, setAsideTotal, extraCash, aims, goal } = o;
   const thisWeek = startOfWeek(today);
   const previous = aims.find((a) => a.weekStart === addDays(thisWeek, -7)) ?? null;
   const lastStatus = previous ? aimStatus(txns, previous, today) : null;
-  const d = buildDigest({ today, txns, accounts, budgets, subscriptions, setAsideTotal, extraCash, lowBalance: process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100 });
+  const current = aims.find((a) => a.weekStart === thisWeek) ?? null;
+  const status = current ? aimStatus(txns, current, today) : null;
+  const d = buildDigest({ today, txns, accounts, budgets, subscriptions, setAsideTotal, extraCash, aim: status, goal: goal?.amount ?? null, lowBalance: process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100 });
   const y = d.data.yesterday;
   const finished = dailySeries(txns, addDays(today, -7), addDays(today, -1));
   const marks = weekDots(finished, y.usualPerDay);
@@ -70,16 +72,29 @@ async function Home() {
         : null;
 
   const week = d.data.week;
+  const flow = d.data.flow;
   const lines: React.ReactNode[] = [
     d.data.hero,
+    status ? (
+      <>
+        This week: <CountUp id="week" value={status.spent} /> of your {usd(status.aim.amount, { cents: false })} aim.
+      </>
+    ) : (
+      <>
+        This week: <CountUp id="week" value={week.total} />
+        {week.usual ? <>, usually about {usd(week.usual, { cents: false })}.</> : "."}
+      </>
+    ),
     <>
-      This week: <CountUp id="week" value={week.total} />
-      {week.usual ? <>, usually about {usd(week.usual, { cents: false })}.</> : "."}
+      {d.data.month.label}: {usd(flow.in, { cents: false })} came in, <CountUp id="month" value={flow.out} /> went out.
     </>,
-    <>
-      You have <CountUp id="spendable" value={d.data.balances.spendable} /> to spend
-      {d.data.lowCash ? ", which is running low." : "."}
-    </>,
+    ...(goal
+      ? [
+          <>
+            Put away so far: <CountUp id="putaway" value={d.data.balances.putAway} /> of your {usd(goal.amount, { cents: false })} goal.
+          </>,
+        ]
+      : []),
   ];
 
   return (

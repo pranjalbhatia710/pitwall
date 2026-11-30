@@ -139,7 +139,8 @@ describe("digest", () => {
     expect(d.text).toContain("Not counted: rent, tuition");
     expect(d.subject).toMatch(/^\$64 yesterday · \$\d+ last 7 days/);
     expect(d.data.hero).toBe("You spent $64 yesterday, more than your usual $20.");
-    expect(d.data.worth[0].text).toBe("Spending money is under $100.");
+    expect(d.data.worth[0].text).toBe("Cash after set-asides is under $100.");
+    expect(d.text).not.toContain("to spend");
     expect(balances(accounts).netWorth).toBe(-190);
   });
 });

@@ -250,3 +250,23 @@ export async function clearWeeklyAim() {
   await getDb().delete(weeklyAims).where(eq(weeklyAims.weekStart, startOfWeek(todayIn())));
   refresh();
 }
+
+export async function toggleAccountGrowing(form: FormData) {
+  await requireSession();
+  const id = String(form.get("accountId") ?? "").slice(0, 100);
+  if (!id) return;
+  await getDb().update(accounts).set({ growing: form.get("growing") !== "true" }).where(eq(accounts.accountId, id));
+  refresh();
+}
+
+/** One goal: how much to put away to grow. Saving replaces it; an empty amount removes it. */
+export async function saveGoal(form: FormData) {
+  await requireSession();
+  const amount = Number(form.get("amount"));
+  const db = getDb();
+  await db.delete(setAsides).where(eq(setAsides.kind, "goal"));
+  if (Number.isFinite(amount) && amount >= 1 && amount <= 10_000_000) {
+    await db.insert(setAsides).values({ kind: "goal", name: "Put away", amount });
+  }
+  refresh();
+}

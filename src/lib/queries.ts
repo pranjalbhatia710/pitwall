@@ -50,6 +50,7 @@ export async function getAccounts(): Promise<Account[]> {
     creditLimit: a.creditLimit,
     institution,
     hidden: a.hidden,
+    growing: a.growing,
   }));
 }
 
@@ -84,7 +85,7 @@ export async function getSubscriptionOverrides(): Promise<(SubscriptionOverride 
 
 export async function getSetAsides(): Promise<SetAside[]> {
   const rows = await getDb().select().from(setAsides).orderBy(asc(setAsides.id));
-  return rows.map((r) => ({ id: r.id, kind: r.kind === "extra" || r.kind === "monthly" ? r.kind : "set_aside", name: r.name, amount: r.amount }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind === "extra" || r.kind === "monthly" || r.kind === "goal" ? r.kind : "set_aside", name: r.name, amount: r.amount }));
 }
 
 export async function getTripCosts(tripId: number): Promise<TripCost[]> {

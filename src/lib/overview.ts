@@ -24,13 +24,14 @@ export async function loadOverview() {
       ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
     }),
   );
-  const setAsides = lines.filter((l) => l.kind !== "extra");
+  const setAsides = lines.filter((l) => l.kind === "set_aside" || l.kind === "monthly");
+  const goal = lines.find((l) => l.kind === "goal") ?? null;
   const extras = lines.filter((l) => l.kind === "extra");
   const cancelledAt = new Map(overrides.filter((o) => o.status === "cancelled").map((o) => [o.merchantKey, o.updatedAt.toISOString().slice(0, 10)]));
   const subscriptions = flagChargedAfterCancel(detectSubscriptions(txns, today, overrides), cancelledAt);
   const setAsideTotal = setAsides.reduce((s, x) => s + x.amount, 0);
   const extraCash = extras.reduce((s, x) => s + x.amount, 0);
-  return { today, txns, accounts, budgets, subscriptions, setAsides, setAsideTotal, extras, extraCash, aims };
+  return { today, txns, accounts, budgets, subscriptions, setAsides, setAsideTotal, extras, extraCash, aims, goal };
 }
 
 export async function makeDigest() {
@@ -39,6 +40,7 @@ export async function makeDigest() {
   return buildDigest({
     ...o,
     aim: current ? aimStatus(o.txns, current, o.today) : null,
+    goal: o.goal?.amount ?? null,
     hourlyWage: process.env.HOURLY_WAGE ? Number(process.env.HOURLY_WAGE) : undefined,
     lowBalance: process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100,
     appUrl: process.env.APP_URL,

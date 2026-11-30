@@ -12,15 +12,19 @@ export type Balances = {
   investments: number;
   netWorth: number;
   /** Cash minus money set aside (tuition, rent) minus what's on cards. */
+  /** Cash not set aside and not owed on cards. Shown as room to put away, never as money to spend. */
   spendable: number;
   setAside: number;
+  /** Balances you marked as growing (HYSA, investments), plus other money like a savings vault. */
+  putAway: number;
 };
 
 export function balances(accounts: Account[], setAsideTotal = 0, extraCash = 0): Balances {
-  let cash = extraCash, creditOwed = 0, loans = 0, investments = 0;
+  let cash = extraCash, creditOwed = 0, loans = 0, investments = 0, putAway = extraCash;
   for (const a of accounts) {
     if (a.hidden) continue;
     const bal = a.current ?? 0;
+    if (a.growing) putAway += a.type === "depository" ? (a.available ?? bal) : bal;
     if (a.type === "depository") cash += a.available ?? bal;
     else if (a.type === "credit") creditOwed += bal;
     else if (a.type === "loan") loans += bal;
@@ -35,6 +39,7 @@ export function balances(accounts: Account[], setAsideTotal = 0, extraCash = 0):
     // A card credit (you overpaid) isn't spendable cash, so only what you owe comes off.
     spendable: round2(cash - setAsideTotal - Math.max(0, creditOwed)),
     setAside: round2(setAsideTotal),
+    putAway: round2(putAway),
   };
 }
 
@@ -50,6 +55,8 @@ export type DigestInput = {
   lowBalance?: number;
   appUrl?: string;
   aim?: AimStatus | null;
+  /** How much he wants to put away (HYSA, investments). */
+  goal?: number | null;
 };
 
 export type Digest = {
@@ -70,6 +77,8 @@ export type Digest = {
     lowCash: boolean;
     worth: WorthItem[];
     hero: string;
+    /** This month: paychecks and other income in, spending out. */
+    flow: { in: number; out: number };
   };
 };
 
@@ -141,7 +150,11 @@ export function buildDigest(input: DigestInput): Digest {
   const monthDone = today.endsWith("-01");
   // On the 1st the month just ended; a budget can't be "past" anymore, so it isn't flagged.
   const worth = worthALook({ lowCash, lowBalance: input.lowBalance ?? 100, subscriptions: input.subscriptions, budgets: monthDone ? [] : budgets, priceHikes, newSubscriptions, bigPurchases, renewals, online });
-  const spendSub = (input.setAsideTotal ?? 0) > 0 ? "after rent, tuition & cards" : "after cards";
+  // What came in this month (paychecks and other income, not your own transfers) vs what went out.
+  const flowIn = round2(-txns.filter((t) => !t.internal && !t.excluded && effectiveCategory(t) === "INCOME" && t.amount < 0 && t.date >= startOfMonth(monthRef) && t.date <= monthRef).reduce((s, t) => s + t.amount, 0));
+  const flow = { in: flowIn, out: month.spent };
+  const goal = input.goal ?? null;
+  const goalLine = goal ? `Put away: ${usd(bal.putAway, { cents: false })} of ${usd(goal, { cents: false })}` : null;
   const hero = heroSentence(yTotal, usualPerDay);
   const pace =
     Math.abs(month.paceHigh - month.paceLow) < 10
@@ -153,7 +166,8 @@ export function buildDigest(input: DigestInput): Digest {
   const lines: string[] = [hero, ""];
   lines.push(`Last 7 days: ${usd(weekTotal, { cents: false })}` + (usualWeek > 0 ? ` (your usual: ${usd(usualWeek, { cents: false })})` : ""));
   lines.push(monthDone ? `${month.label}: ${usd(month.spent, { cents: false })}` : `${month.label} so far: ${usd(month.spent, { cents: false })}, on pace for ${pace}`);
-  lines.push(`Spending money: ${usd(bal.spendable, { cents: false })}`);
+  lines.push(`${month.label}: ${usd(flow.in, { cents: false })} came in, ${usd(flow.out, { cents: false })} went out`);
+  if (goalLine) lines.push(goalLine);
   if (input.aim) {
     const a = input.aim;
     lines.push(`This week's aim: ${usd(a.spent, { cents: false })} of ${usd(a.aim.amount, { cents: false })}${a.aim.category ? ` on ${label(a.aim.category).toLowerCase()}` : ""}`);
@@ -176,7 +190,9 @@ export function buildDigest(input: DigestInput): Digest {
     html: toHtml({ hero, stats: [
       ["Last 7 days", usd(weekTotal, { cents: false }), usualWeek > 0 ? `your usual: ${usd(usualWeek, { cents: false })}` : ""],
       [monthDone ? month.label : `${month.label} so far`, usd(month.spent, { cents: false }), monthDone ? "" : `on pace for ${pace}`],
-      ["Spending money", usd(bal.spendable, { cents: false }), lowCash ? `low: under ${usd(input.lowBalance ?? 100, { cents: false })}` : spendSub],
+      goal
+        ? ["Put away", usd(bal.putAway, { cents: false }), `of your ${usd(goal, { cents: false })} goal`]
+        : ["Came in", usd(flow.in, { cents: false }), `${month.label}, vs ${usd(flow.out, { cents: false })} out`],
     ], worth, aim: input.aim ?? null, monday: new Date(`${today}T12:00:00Z`).getUTCDay() === 1, appUrl: input.appUrl }),
     data: {
       yesterday: { date: y, total: yTotal, count: yTxns.length, usualPerDay, top },
@@ -192,6 +208,7 @@ export function buildDigest(input: DigestInput): Digest {
       lowCash,
       worth,
       hero,
+      flow,
     },
   };
 }
@@ -220,7 +237,7 @@ export function worthALook(x: {
   online: { count: number; total: number };
 }): WorthItem[] {
   const out: WorthItem[] = [];
-  if (x.lowCash) out.push({ key: "low", text: `Spending money is under ${usd(x.lowBalance, { cents: false })}.`, href: "/accounts" });
+  if (x.lowCash) out.push({ key: "low", text: `Cash after set-asides is under ${usd(x.lowBalance, { cents: false })}.`, href: "/accounts" });
   for (const s of x.subscriptions.filter((s) => s.chargedAfterCancel)) out.push({ key: `cancel-${s.key}`, text: `${s.name} charged you after you cancelled.`, amount: usd(s.lastAmount), href: "/subscriptions" });
   for (const b of x.budgets.filter((b) => b.state === "over")) out.push({ key: `budget-${b.category}`, text: `${label(b.category)} is past its ${usd(b.limit, { cents: false })} budget.`, href: "/budgets" });
   for (const p of x.priceHikes) out.push({ key: `hike-${p.name}`, text: `${p.name} went up: ${usd(p.from)} → ${usd(p.to)}.`, href: "/subscriptions" });

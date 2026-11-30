@@ -41,6 +41,8 @@ export const accounts = pgTable("accounts", {
   creditLimit: money("credit_limit"),
   currency: text("currency"),
   hidden: boolean("hidden").notNull().default(false),
+  /** Money you've put away to grow: a high-yield savings account or investments. */
+  growing: boolean("growing").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -42,10 +42,12 @@ export type Account = {
   creditLimit: number | null;
   institution: string | null;
   hidden: boolean;
+  /** Marked as put away to grow (HYSA, investments). */
+  growing?: boolean;
 };
 
-/** set_aside: one-time (tuition). monthly: kept aside every month (rent). extra: money banks don't report. */
-export type SetAside = { id: number; kind: "set_aside" | "monthly" | "extra"; name: string; amount: number };
+/** set_aside: one-time (tuition). monthly: kept aside every month (rent). extra: money banks don't report. goal: how much to put away. */
+export type SetAside = { id: number; kind: "set_aside" | "monthly" | "extra" | "goal"; name: string; amount: number };
 
 export type Budget = { category: string; monthlyLimit: number };
 

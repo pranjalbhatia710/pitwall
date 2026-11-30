@@ -7,7 +7,7 @@ import { usd } from "@/lib/money";
 import { Empty, PageTitle, Section, StatStrip } from "@/components/charts";
 import { todayIn } from "@/lib/dates";
 import { ConnectBank, SubmitButton, TestDigestButton } from "@/components/client";
-import { addSetAside, disconnectBank, logout, removeSetAside, syncNow, toggleAccountHidden } from "../actions";
+import { addSetAside, disconnectBank, logout, removeSetAside, saveGoal, syncNow, toggleAccountGrowing, toggleAccountHidden } from "../actions";
 
 export default function Page() {
   return (
@@ -21,8 +21,9 @@ async function Accounts() {
   await connection();
   await requirePageSession();
   const [items, accounts, lines] = await Promise.all([getItems(), getAccounts(), getSetAsides()]);
-  const setAsides = lines.filter((l) => l.kind !== "extra");
+  const setAsides = lines.filter((l) => l.kind === "set_aside" || l.kind === "monthly");
   const extras = lines.filter((l) => l.kind === "extra");
+  const goal = lines.find((l) => l.kind === "goal") ?? null;
   const reserved = setAsides.reduce((s, x) => s + x.amount, 0);
   const b = balances(accounts, reserved, extras.reduce((s, x) => s + x.amount, 0));
   const used = items.length;
@@ -36,7 +37,29 @@ async function Accounts() {
 
   return (
     <div className="space-y-5">
-      <PageTitle sub="Spending money: cash, minus what's set aside, minus what's on your cards.">You have {usd(b.spendable, { cents: false })} to spend.</PageTitle>
+      <PageTitle sub={goal ? "Counting accounts you mark as growing (a high-yield savings account or investments) and other money below." : "Pick a number to move into a high-yield savings account or investments."}>
+        {goal ? `You've put away ${usd(b.putAway, { cents: false })} of ${usd(goal.amount, { cents: false })}.` : "How much do you want to put away?"}
+      </PageTitle>
+
+      <Section title="Put away">
+        {goal ? (
+          <>
+            <div className="track">
+              <div className="bg-bar grow-x" style={{ width: `${Math.min(100, Math.max(b.putAway > 0 ? 2 : 0, (b.putAway / goal.amount) * 100))}%` }} />
+            </div>
+            <p className="mt-2 text-sm">
+              {b.putAway >= goal.amount ? "Goal reached." : `${usd(goal.amount - b.putAway, { cents: false })} to go.`}{" "}
+              <span className="text-ink-2">Not set aside and not on cards right now: {usd(Math.max(0, b.spendable), { cents: false })}.</span>
+            </p>
+          </>
+        ) : null}
+        <form action={saveGoal} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span>Goal</span>
+          <input className="input w-32" name="amount" type="number" min="1" step="1" defaultValue={goal?.amount ?? 8000} aria-label="Goal amount" />
+          <SubmitButton pendingText="Saving…">{goal ? "Update" : "Set goal"}</SubmitButton>
+        </form>
+        <p className="mt-3 text-xs text-ink-2">Mark accounts as growing under Banks. pitwall tracks progress; it doesn&apos;t move money or pick investments.</p>
+      </Section>
 
       <StatStrip
         items={[
@@ -82,7 +105,7 @@ async function Accounts() {
       </Section>
 
       <Section title="Other money">
-        <p className="mb-3 text-sm text-ink-2">Balances your banks don&apos;t report. Added to cash.</p>
+        <p className="mb-3 text-sm text-ink-2">Balances your banks don&apos;t report, like a savings vault. Added to cash and counted as put away.</p>
         {extras.length ? (
           <ul className="mb-4 divide-y divide-[var(--hair)]">
             {extras.map((x) => (
@@ -143,6 +166,15 @@ async function Accounts() {
                         {a.name} {a.mask ? <span className="text-ink-2">··{a.mask}</span> : null} <span className="text-xs text-ink-2">{a.subtype ?? a.type}</span>
                       </span>
                       <span className="flex items-center gap-2">
+                        {a.type === "depository" || a.type === "investment" ? (
+                          <form action={toggleAccountGrowing}>
+                            <input type="hidden" name="accountId" value={a.id} />
+                            <input type="hidden" name="growing" value={String(!!a.growing)} />
+                            <SubmitButton className={`btn press text-xs ${a.growing ? "bg-mint" : ""}`} pendingText="…">
+                              {a.growing ? "Growing ✓" : "Growing?"}
+                            </SubmitButton>
+                          </form>
+                        ) : null}
                         <span className="num">{usd((a.type === "depository" ? (a.available ?? a.current) : a.current) ?? 0)}</span>
                         <form action={toggleAccountHidden}>
                           <input type="hidden" name="accountId" value={a.id} />
