@@ -3,7 +3,8 @@ import { addDays, startOfWeek, todayIn } from "./dates";
 import { getAccounts, getBudgets, getItems, getSetAsides, getSubscriptionOverrides, getTxns, getWeeklyAims } from "./queries";
 import { markInternalTransfers, markRefunds } from "./money";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
-import { buildDigest } from "./analytics/digest";
+import { balances, buildDigest } from "./analytics/digest";
+import { nextMove } from "./analytics/nextMove";
 import { aimStatus } from "./analytics/accountability";
 
 /** Everything the dashboard and the daily digest need, loaded once. */
@@ -37,9 +38,26 @@ export async function loadOverview() {
 export async function makeDigest() {
   const o = await loadOverview();
   const current = o.aims.find((a) => a.weekStart === startOfWeek(o.today));
+  const aim = current ? aimStatus(o.txns, current, o.today) : null;
+  const items = await getItems();
+  const bal = balances(o.accounts, o.setAsideTotal, o.extraCash);
+  const move = nextMove({
+    txns: o.txns,
+    today: o.today,
+    accounts: o.accounts,
+    setAsideTotal: o.setAsideTotal,
+    goal: o.goal?.amount ?? null,
+    putAway: bal.putAway,
+    bankErrors: items.filter((i) => i.status !== "ok").map((i) => i.institutionName ?? "a bank"),
+    toReview: o.txns.filter((t) => !t.reviewed && !t.internal && t.amount !== 0 && t.date >= addDays(o.today, -14)).length,
+    aimSet: !!current,
+    aimState: aim?.state ?? null,
+    plan: current ? { planIf: current.planIf, planThen: current.planThen } : null,
+  });
   return buildDigest({
     ...o,
-    aim: current ? aimStatus(o.txns, current, o.today) : null,
+    aim,
+    move,
     goal: o.goal?.amount ?? null,
     hourlyWage: process.env.HOURLY_WAGE ? Number(process.env.HOURLY_WAGE) : undefined,
     lowBalance: process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100,

@@ -57,6 +57,8 @@ export type DigestInput = {
   aim?: AimStatus | null;
   /** How much he wants to put away (HYSA, investments). */
   goal?: number | null;
+  /** The one thing worth doing next (see nextMove.ts). */
+  move?: { text: string; why?: string } | null;
 };
 
 export type Digest = {
@@ -164,6 +166,7 @@ export function buildDigest(input: DigestInput): Digest {
 
   // ---- plain text: the Home page in words (also what the daily Claude summary reads) ----
   const lines: string[] = [hero, ""];
+  if (input.move) lines.push(`Your next move: ${input.move.text}${input.move.why ? ` ${input.move.why}` : ""}`, "");
   lines.push(`Last 7 days: ${usd(weekTotal, { cents: false })}` + (usualWeek > 0 ? ` (your usual: ${usd(usualWeek, { cents: false })})` : ""));
   lines.push(monthDone ? `${month.label}: ${usd(month.spent, { cents: false })}` : `${month.label} so far: ${usd(month.spent, { cents: false })}, on pace for ${pace}`);
   lines.push(`${month.label}: ${usd(flow.in, { cents: false })} came in, ${usd(flow.out, { cents: false })} went out`);
@@ -187,7 +190,7 @@ export function buildDigest(input: DigestInput): Digest {
   return {
     subject,
     text,
-    html: toHtml({ hero, stats: [
+    html: toHtml({ hero, move: input.move ?? null, stats: [
       ["Last 7 days", usd(weekTotal, { cents: false }), usualWeek > 0 ? `your usual: ${usd(usualWeek, { cents: false })}` : ""],
       [monthDone ? month.label : `${month.label} so far`, usd(month.spent, { cents: false }), monthDone ? "" : `on pace for ${pace}`],
       goal
@@ -253,7 +256,7 @@ function esc(s: string) {
 }
 
 /** The email looks like the app: cream page, one ink-outlined card, sentence-case labels. */
-function toHtml(x: { hero: string; stats: [string, string, string][]; worth: WorthItem[]; aim: AimStatus | null; monday: boolean; appUrl?: string }) {
+function toHtml(x: { hero: string; move: { text: string; why?: string } | null; stats: [string, string, string][]; worth: WorthItem[]; aim: AimStatus | null; monday: boolean; appUrl?: string }) {
   const base = x.appUrl?.replace(/\/$/, "");
   const stat = ([l, v, sub]: [string, string, string]) =>
     `<td style="padding:10px 12px;border:2px solid #1b1b1b;border-radius:14px;background:#fff;vertical-align:top"><div style="font-size:12px;font-weight:700;color:#5f5a52">${esc(l)}</div><div style="font-size:22px;font-weight:800;margin-top:2px">${esc(v)}</div>${sub ? `<div style="font-size:12px;color:#5f5a52">${esc(sub)}</div>` : ""}</td>`;
@@ -266,6 +269,7 @@ function toHtml(x: { hero: string; stats: [string, string, string][]; worth: Wor
 <div style="max-width:560px;margin:0 auto;background:#fff;border:2px solid #1b1b1b;border-radius:18px;box-shadow:3px 3px 0 #1b1b1b;padding:20px 22px">
 <div style="font-size:13px;font-weight:700;color:#5f5a52">pitwall</div>
 <div style="font-size:22px;font-weight:800;line-height:1.25;margin:4px 0 14px">${esc(x.hero)}</div>
+${x.move ? `<div style="background:#ffd84d;border:2px solid #1b1b1b;border-radius:14px;padding:10px 12px;margin:0 0 14px"><div style="font-size:12px;font-weight:700;color:#5f5a52">Your next move</div><div style="font-weight:800;font-size:16px">${esc(x.move.text)}</div>${x.move.why ? `<div style="font-size:13px">${esc(x.move.why)}</div>` : ""}</div>` : ""}
 <table role="presentation" style="width:100%;border-collapse:separate;border-spacing:6px 0;margin:0 -6px"><tr>${x.stats.map(stat).join("")}</tr></table>
 ${aim}${worth}
 ${x.monday ? `<div style="margin-top:16px">Anything unusual this week? Add it as a trip.</div>` : ""}

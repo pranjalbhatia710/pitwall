@@ -145,11 +145,13 @@ export function AimForm({
   defaults,
   open = false,
   label: buttonLabel = "Set an aim",
+  incomeWeek = 0,
 }: {
   suggestions: { category: string | null; label: string; amount: number }[];
   defaults?: { category: string | null; amount: number; planIf: string | null; planThen: string | null };
   open?: boolean;
   label?: string;
+  incomeWeek?: number;
 }) {
   const [cat, setCat] = useState<string>(defaults?.category ?? suggestions[0]?.category ?? "");
   const usual = suggestions.find((s) => (s.category ?? "") === cat)?.amount ?? 0;
@@ -181,7 +183,11 @@ export function AimForm({
             aria-label="Amount in dollars"
           />
         </div>
-        {usual ? <p className="text-xs text-ink-2">A typical week: ${usual}</p> : null}
+        {usual || incomeWeek ? (
+          <p className="text-xs text-ink-2">
+            {usual ? `A typical week: $${usual}.` : ""} {incomeWeek ? `What comes in: about $${incomeWeek} a week.` : ""}
+          </p>
+        ) : null}
         <div className="grid gap-2 sm:grid-cols-[auto_1fr_auto_1fr] sm:items-center">
           <span>If</span>
           <input className="input w-full" name="planIf" list="aim-if" maxLength={80} defaultValue={defaults?.planIf ?? ""} placeholder="I'm about to order food" aria-label="If" />

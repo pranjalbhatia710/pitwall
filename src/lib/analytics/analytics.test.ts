@@ -252,3 +252,24 @@ describe("refunds skip friends", () => {
     expect(markRefunds([paid, back]).some((t) => t.refunded)).toBe(false);
   });
 });
+
+describe("next move", () => {
+  it("says how much to move toward the goal, keeping set-asides and a month of spending", async () => {
+    const { nextMove } = await import("./nextMove");
+    const acct = (id: string, name: string, bal: number, growing = false) => ({ id, name, mask: null, type: "depository", subtype: "savings", current: bal, available: bal, creditLimit: null, institution: "Bank", hidden: false, growing });
+    const accounts = [acct("a", "Main Savings", 20000), acct("b", "HYSA", 1000, true)];
+    const txns = [txn({ amount: 900, date: "2026-11-20", category: "GENERAL_MERCHANDISE" })];
+    const m = nextMove({ txns, today: "2026-11-30", accounts, setAsideTotal: 12000, goal: 8000, putAway: 1000, bankErrors: [], toReview: 0, aimSet: false, aimState: null, plan: null });
+    // movable = 20000 - 12000 - 0 owed - 900 buffer = 7100; gap = 7000 → move 7000
+    expect(m?.text).toBe("Move $7,000 from Main Savings to HYSA.");
+    expect(m?.why).toContain("That hits your $8,000 goal");
+  });
+
+  it("falls back to setting a weekly aim based on what comes in", async () => {
+    const { nextMove } = await import("./nextMove");
+    const pay = (d: string) => txn({ amount: -250, date: d, category: "INCOME" });
+    const m = nextMove({ txns: [pay("2026-11-10"), pay("2026-11-24")], today: "2026-11-30", accounts: [], setAsideTotal: 0, goal: null, putAway: 0, bankErrors: [], toReview: 0, aimSet: false, aimState: null, plan: null });
+    expect(m?.text).toBe("Set this week's aim.");
+    expect(m?.why).toContain("About $65 a week");
+  });
+});

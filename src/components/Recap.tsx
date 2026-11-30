@@ -25,7 +25,7 @@ export function Recap({
   lines: React.ReactNode[];
   marks: DayMark[];
   dotsLine: string;
-  headsUp: { text: string; href: string } | null;
+  headsUp: { text: string; why?: string; href?: string; cta?: string } | null;
 }) {
   const at = (i: number) => ({ "--i": i }) as React.CSSProperties;
   let n = 0;
@@ -55,10 +55,16 @@ export function Recap({
           </p>
         )}
         {headsUp ? (
-          <Link href={headsUp.href} className="recap-line press mt-4 flex items-center justify-between gap-3 rounded-xl border-2 border-ink bg-sun px-3 py-2.5 text-sm font-semibold" style={at(n++)}>
-            <span>{headsUp.text}</span>
-            <span aria-hidden>›</span>
-          </Link>
+          <div className="recap-line mt-4 rounded-2xl border-2 border-ink bg-sun p-3.5" style={at(n++)}>
+            <div className="text-xs font-bold text-ink-2">Your next move</div>
+            <div className="display mt-0.5 text-lg font-semibold leading-snug">{headsUp.text}</div>
+            {headsUp.why ? <p className="mt-1 text-sm">{headsUp.why}</p> : null}
+            {headsUp.href ? (
+              <Link href={headsUp.href} className="btn press mt-3 bg-surface text-sm">
+                {headsUp.cta ?? "Open"}
+              </Link>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

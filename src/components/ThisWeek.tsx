@@ -2,6 +2,7 @@ import { loadOverview } from "@/lib/overview";
 import { buildDigest } from "@/lib/analytics/digest";
 import { byCategory, spendingTxns } from "@/lib/analytics/spending";
 import { aimStatus, suggestAim } from "@/lib/analytics/accountability";
+import { weeklyIncome } from "@/lib/analytics/nextMove";
 import { addDays, startOfWeek } from "@/lib/dates";
 import { label } from "@/lib/money";
 import { AimCard, WorthALook } from "./charts";
@@ -31,18 +32,21 @@ export async function ThisWeek() {
   return (
     <>
       <WorthALook items={d.data.worth} />
+      <div id="aim" className="scroll-mt-4">
       <AimCard
         status={status}
         last={lastStatus}
         showLast={dow === 1 || dow === 2}
         form={
           <AimForm
+            incomeWeek={weeklyIncome(txns, today)}
             suggestions={suggestions}
             defaults={carry ? { category: carry.category, amount: carry.amount, planIf: carry.planIf, planThen: carry.planThen } : undefined}
             label={current ? "Change" : "Set an aim"}
           />
         }
       />
+      </div>
     </>
   );
 }

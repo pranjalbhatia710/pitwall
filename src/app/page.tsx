@@ -8,6 +8,7 @@ import { buildDigest } from "@/lib/analytics/digest";
 import { dailySeries } from "@/lib/analytics/spending";
 import { detectTrips } from "@/lib/analytics/trips";
 import { aimStatus, runLength, weekDots } from "@/lib/analytics/accountability";
+import { nextMove } from "@/lib/analytics/nextMove";
 import { addDays, dateRange, hourIn, startOfWeek } from "@/lib/dates";
 import { usd } from "@/lib/money";
 import { CountUp } from "@/components/motion";
@@ -63,8 +64,21 @@ async function Home() {
   const trip = detectTrips(txns.filter((t) => t.tripId === null), process.env.HOME_REGION || "IN").find(
     (t) => t.endDate >= addDays(today, -21) && !saved.some((s) => t.startDate <= s.endDate && t.endDate >= s.startDate),
   );
-  const headsUp = errors.length
-    ? { text: `${errors.map((e) => e.institutionName).join(", ")} needs you to reconnect.`, href: "/accounts" }
+  const move = nextMove({
+    txns,
+    today,
+    accounts,
+    setAsideTotal,
+    goal: goal?.amount ?? null,
+    putAway: d.data.balances.putAway,
+    bankErrors: errors.map((e) => e.institutionName ?? "a bank"),
+    toReview: txns.filter((t) => !t.reviewed && !t.internal && t.amount !== 0 && t.date >= addDays(today, -14)).length,
+    aimSet: !!current,
+    aimState: status?.state ?? null,
+    plan: current ? { planIf: current.planIf, planThen: current.planThen } : null,
+  });
+  const headsUp = move
+    ? move
     : d.data.worth[0]
       ? { text: d.data.worth[0].text, href: d.data.worth[0].href }
       : trip
