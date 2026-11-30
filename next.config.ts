@@ -30,7 +30,9 @@ const nextConfig: NextConfig = {
             ].join("; "),
           },
           { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "Referrer-Policy", value: "no-referrer" },
+          // same-origin: nothing leaks to other sites, but our own forms keep their Origin header
+          // (no-referrer makes a plain form POST send "Origin: null", which server actions reject).
+          { key: "Referrer-Policy", value: "same-origin" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
           // Keep it out of search engines.

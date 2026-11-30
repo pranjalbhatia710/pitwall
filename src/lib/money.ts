@@ -132,11 +132,12 @@ export function markRefunds(txns: Txn[]): Txn[] {
   // A refund is money back from the same place for the same amount, within 120 days of the purchase.
   const out = txns.map((t) => ({ ...t }));
   const used = new Set<string>();
-  const refunds = out.filter((t) => t.amount < 0 && !t.internal).sort((a, b) => a.date.localeCompare(b.date));
+  // Friends paying you back is not a refund (and "Zelle" is one name for many people), so P2P is skipped.
+  const refunds = out.filter((t) => t.amount < 0 && !t.internal && !isP2P(t)).sort((a, b) => a.date.localeCompare(b.date));
   for (const r of refunds) {
     const name = displayName(r).toLowerCase();
     const match = out
-      .filter((t) => !used.has(t.id) && t.amount > 0 && Math.abs(t.amount + r.amount) < 0.01 && displayName(t).toLowerCase() === name && t.date <= r.date && daysApart(t.date, r.date) <= 120)
+      .filter((t) => !used.has(t.id) && t.amount > 0 && !isP2P(t) && Math.abs(t.amount + r.amount) < 0.01 && displayName(t).toLowerCase() === name && t.date <= r.date && daysApart(t.date, r.date) <= 120)
       .sort((a, b) => b.date.localeCompare(a.date))[0];
     if (match) {
       used.add(match.id);

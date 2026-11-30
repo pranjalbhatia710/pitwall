@@ -243,3 +243,11 @@ describe("accountability", () => {
     expect(suggestAim(past, "2026-12-02", "FOOD_AND_DRINK")).toBe(50);
   });
 });
+
+describe("refunds skip friends", () => {
+  it("doesn't call a friend paying you back a refund", () => {
+    const paid = txn({ amount: 5.67, date: "2026-11-29", name: "Zelle payment to Sam", merchant: "Zelle", category: "TRANSFER_OUT" });
+    const back = txn({ amount: -5.67, date: "2026-11-29", name: "Zelle payment from Alex", merchant: "Zelle", category: "TRANSFER_IN" });
+    expect(markRefunds([paid, back]).some((t) => t.refunded)).toBe(false);
+  });
+});
