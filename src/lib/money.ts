@@ -10,7 +10,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   GENERAL_SERVICES: "Services",
   HOME_IMPROVEMENT: "Home",
   MEDICAL: "Medical",
-  RENT_AND_UTILITIES: "Rent & utilities",
+  // Rent itself is never counted, so what shows up here is phone, internet, power.
+  RENT_AND_UTILITIES: "Bills & utilities",
   GOVERNMENT_AND_NON_PROFIT: "Gov & donations",
   BANK_FEES: "Bank fees",
   LOAN_PAYMENTS: "Loan payments",
@@ -66,7 +67,8 @@ export function effectiveCategory(t: Txn): string {
 
 /** Rent and tuition are paid from money set aside for them: bills, not spending. */
 const FIXED_DETAILED = new Set(["RENT_AND_UTILITIES_RENT", "GENERAL_SERVICES_EDUCATION"]);
-const TUITION_RE = /\b(tuition|bursar)\b/i;
+// Tuition, plus the fees rent-payment portals charge on top of rent.
+const TUITION_RE = /\b(tuition|bursar|appfolio|rentcafe|rent cafe|bilt rent)\b/i;
 
 export function isRentOrTuition(t: Pick<Txn, "name" | "merchant" | "categoryDetailed" | "categoryOverride">): boolean {
   if (t.categoryOverride) return false;
