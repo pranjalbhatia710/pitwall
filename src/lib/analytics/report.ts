@@ -1,6 +1,6 @@
 import type { Txn } from "../types";
 import { addDays, dayOfMonth, daysBetween, daysInMonth, inRange, prettyDate, startOfMonth } from "../dates";
-import { countsAsSpending, displayName, effectiveCategory, label, round2, usd } from "../money";
+import { countsAsSpending, displayName, effectiveCategory, round2, usd } from "../money";
 
 export type Insight = { stat: string; text: string; href?: { cat?: string; q?: string } };
 
@@ -91,24 +91,59 @@ export function buildReport(txns: Txn[], range: Range): Report {
     .sort((a, b) => b.total - a.total)
     .slice(0, 8);
 
-  // ---- insights, most specific to you first ----
+  // ---- insights: three at most, most specific to you first ----
   const insights: Insight[] = [];
   const days = daysBetween(range.start, range.end) + 1;
 
-  // 1. What you kept from what came in.
-  const income = -sum(txns.filter((t) => !t.internal && !t.excluded && effectiveCategory(t) === "INCOME" && t.amount < 0 && inRange(t.date, range.start, range.end)));
-  if (income > 0) {
-    const kept = income - total;
+  // 1. Your most repeated habit, priced per year.
+  const HABIT_CATS = new Set(["FOOD_AND_DRINK", "ENTERTAINMENT", "GENERAL_MERCHANDISE", "TRANSPORTATION", "PERSONAL_CARE"]);
+  const habit = [...merchMap.entries()]
+    .filter(([name]) => cur.some((t) => displayName(t) === name && HABIT_CATS.has(effectiveCategory(t))))
+    .sort((x, y) => y[1].count - x[1].count || y[1].total - x[1].total)[0];
+  if (habit && habit[1].count >= 4) {
+    const yearly = (habit[1].total / days) * 365;
     insights.push({
-      stat: kept >= 0 ? `${Math.round((kept / income) * 100)}% kept` : `${usd(-kept, { cents: false })} over`,
-      text:
-        kept >= 0
-          ? `of your paychecks (${usd(income, { cents: false })} in, ${usd(total, { cents: false })} spent).`
-          : `spent beyond your paychecks: ${usd(income, { cents: false })} in, ${usd(total, { cents: false })} out. Savings covered the rest.`,
+      stat: `${usd(yearly, { cents: false })}/yr`,
+      text: `${habit[0]}: ${habit[1].count} times ${range.label} (${usd(habit[1].total, { cents: false })}), at this pace.`,
+      href: { q: habit[0] },
     });
   }
 
-  // 2. Payday effect over the last 90 days.
+  // 2. Eating out vs groceries.
+  const out = cur.filter(isEatingOut);
+  const groceries = sum(cur.filter(isGroceries));
+  if (out.length >= 3) {
+    const spent = sum(out);
+    insights.push({
+      stat: `${out.length} meals out`,
+      text: `${usd(spent, { cents: false })}, about ${usd(spent / out.length)} each.` + (groceries > 0 ? ` Groceries: ${usd(groceries, { cents: false })}.` : ` No groceries.`),
+      href: { cat: "FOOD_AND_DRINK" },
+    });
+  }
+
+  // 3. Friends: what you paid out vs got back.
+  const p2p = txns.filter((t) => !t.internal && !t.excluded && effectiveCategory(t) === "P2P" && inRange(t.date, range.start, range.end));
+  const paid = sum(p2p.filter((t) => t.amount > 0));
+  const back = -sum(p2p.filter((t) => t.amount < 0));
+  if (paid >= 20 && back >= 5) {
+    const net = paid - back;
+    insights.push(
+      net >= 0
+        ? { stat: usd(net, { cents: false }), text: `to friends after paybacks: paid ${usd(paid, { cents: false })}, got ${usd(back, { cents: false })}.`, href: { cat: "P2P" } }
+        : { stat: `+${usd(-net, { cents: false })}`, text: `back from friends: paid ${usd(paid, { cents: false })}, got ${usd(back, { cents: false })}.`, href: { cat: "P2P" } },
+    );
+  }
+
+  // 4. No-spend days (good news counts too).
+  const spentDays = new Set(cur.filter((t) => t.amount > 0).map((t) => t.date));
+  const noSpend = days - spentDays.size;
+  if (noSpend >= 3) insights.push({ stat: `${noSpend} days`, text: `with nothing spent ${range.label}.` });
+
+  // 5. Biggest charge.
+  const biggest = cur.filter((t) => !t.refunded).sort((a, b) => b.amount - a.amount)[0];
+  if (biggest && biggest.amount >= 50) insights.push({ stat: usd(biggest.amount, { cents: false }), text: `biggest charge: ${biggest.note || displayName(biggest)}, ${prettyDate(biggest.date)}.`, href: { q: displayName(biggest) } });
+
+  // 6. Payday effect over the last 90 days.
   const winStart = addDays(range.end, -89);
   const paydays = [...new Set(txns.filter((t) => effectiveCategory(t) === "INCOME" && t.amount <= -200 && inRange(t.date, winStart, range.end)).map((t) => t.date))];
   if (paydays.length >= 2) {
@@ -122,72 +157,9 @@ export function buildReport(txns: Txn[], range: Range): Report {
     }
     const a = aN ? aSum / aN : 0, o = oN ? oSum / oN : 0;
     if (o > 0 && a / o >= 1.5 && a - o >= 10) {
-      insights.push({ stat: `${(a / o).toFixed(1)}×`, text: `more spent per day in the 3 days after a paycheck (${usd(a)} vs ${usd(o)} on other days).` });
+      insights.push({ stat: `${(a / o).toFixed(1)}×`, text: `spent per day in the 3 days after a paycheck (${usd(a, { cents: false })} vs ${usd(o, { cents: false })}).` });
     }
   }
 
-  // 3. Your most repeated habit, priced per year.
-  const HABIT_CATS = new Set(["FOOD_AND_DRINK", "ENTERTAINMENT", "GENERAL_MERCHANDISE", "TRANSPORTATION", "PERSONAL_CARE"]);
-  const habit = [...merchMap.entries()]
-    .filter(([name]) => cur.some((t) => displayName(t) === name && HABIT_CATS.has(effectiveCategory(t))))
-    .sort((x, y) => y[1].count - x[1].count || y[1].total - x[1].total)[0];
-  if (habit && habit[1].count >= 4) {
-    const yearly = (habit[1].total / days) * 365;
-    insights.push({
-      stat: `${usd(yearly, { cents: false })}/yr`,
-      text: `${habit[0]}: ${habit[1].count} times ${range.label} (${usd(habit[1].total)}). That's the yearly cost at this pace.`,
-      href: { q: habit[0] },
-    });
-  }
-
-  // 4. Eating out vs groceries.
-  const out = cur.filter(isEatingOut);
-  const groceries = sum(cur.filter(isGroceries));
-  if (out.length >= 3) {
-    const spent = sum(out);
-    insights.push({
-      stat: `${out.length} meals out`,
-      text: `${usd(spent)} total, about ${usd(spent / out.length)} each.` + (groceries > 0 ? ` Groceries: ${usd(groceries)}.` : ` No groceries.`),
-      href: { cat: "FOOD_AND_DRINK" },
-    });
-  }
-
-  // 5. Biggest change vs the comparison period.
-  const changes = categories
-    .filter((c) => c.prev > 0 || c.total > 25)
-    .map((c) => ({ ...c, delta: round2(c.total - c.prev) }))
-    .sort((a, b) => b.delta - a.delta);
-  const up = changes[0];
-  if (up && up.delta >= 25 && prevTotal > 0) {
-    insights.push({ stat: `+${usd(up.delta, { cents: false })}`, text: `on ${label(up.category).toLowerCase()} vs ${range.prevLabel} (${usd(up.prev)} → ${usd(up.total)}).`, href: { cat: up.category } });
-  }
-
-  // 6. Friends: what you paid out vs got back.
-  const p2p = txns.filter((t) => !t.internal && !t.excluded && effectiveCategory(t) === "P2P" && inRange(t.date, range.start, range.end));
-  const paid = sum(p2p.filter((t) => t.amount > 0));
-  const back = -sum(p2p.filter((t) => t.amount < 0));
-  if (paid >= 20 && back >= 5) {
-    insights.push({ stat: usd(paid - back, { cents: false }), text: `net to friends: you paid ${usd(paid)} and got ${usd(back)} back.`, href: { cat: "P2P" } });
-  }
-
-  // 7. Small purchases that add up.
-  const small = cur.filter((t) => t.amount > 0 && t.amount < 15);
-  if (small.length >= 8) insights.push({ stat: usd(sum(small), { cents: false }), text: `from ${small.length} purchases under $15.` });
-
-  // 8. No-spend days (good news counts too).
-  const spentDays = new Set(cur.filter((t) => t.amount > 0).map((t) => t.date));
-  const noSpend = days - spentDays.size;
-  if (noSpend >= 3) insights.push({ stat: `${noSpend} days`, text: `with no spending ${range.label}. Nice.` });
-
-  // 9. Weekend share.
-  const weekend = cur.filter((t) => {
-    const d = new Date(`${t.date}T12:00:00Z`).getUTCDay();
-    return d === 0 || d === 6;
-  });
-  if (total > 0 && sum(weekend) / total >= 0.45) insights.push({ stat: `${Math.round((sum(weekend) / total) * 100)}%`, text: `of your spending happened on weekends.` });
-
-  const biggest = cur.filter((t) => !t.refunded).sort((a, b) => b.amount - a.amount)[0];
-  if (biggest && biggest.amount >= 50) insights.push({ stat: usd(biggest.amount, { cents: false }), text: `biggest purchase: ${displayName(biggest)} on ${prettyDate(biggest.date)}.`, href: { q: displayName(biggest) } });
-
-  return { range, total, prevTotal, count: cur.length, categories, merchants, insights: insights.slice(0, 6) };
+  return { range, total, prevTotal, count: cur.length, categories, merchants, insights: insights.slice(0, 3) };
 }

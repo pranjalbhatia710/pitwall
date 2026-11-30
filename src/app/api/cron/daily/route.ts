@@ -6,6 +6,8 @@ import { makeDigest } from "@/lib/overview";
 import { sendDigestEmail } from "@/lib/email";
 import { todayIn } from "@/lib/dates";
 
+export const maxDuration = 60;
+
 /** Runs once a day (vercel.json). Vercel sends `Authorization: Bearer $CRON_SECRET`. */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -26,5 +28,5 @@ export async function GET(request: NextRequest) {
     .returning();
   const email = inserted.length ? await sendDigestEmail(digest) : { sent: false, reason: "already sent today" };
 
-  return NextResponse.json({ ok: true, sync, email, subject: digest.subject });
+  return NextResponse.json({ ok: true, synced: sync.length, failed: sync.filter((s) => s.error).length, emailed: email.sent });
 }

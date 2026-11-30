@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { requirePageSession } from "@/lib/auth";
 import { loadOverview } from "@/lib/overview";
 import { prettyDate } from "@/lib/dates";
 import { label, usd } from "@/lib/money";
 import type { Subscription } from "@/lib/analytics/subscriptions";
-import { Empty } from "@/components/charts";
+import { Empty, PageTitle } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
 import { setSubscriptionStatus } from "../actions";
 
@@ -18,6 +19,7 @@ export default function Page() {
 
 async function Subscriptions() {
   await connection();
+  await requirePageSession();
   const { subscriptions } = await loadOverview();
   const active = subscriptions.filter((s) => s.status !== "cancelled");
   const cancelled = subscriptions.filter((s) => s.status === "cancelled");
@@ -25,21 +27,16 @@ async function Subscriptions() {
 
   return (
     <div className="space-y-4">
-      <h1 className="display text-3xl font-semibold leading-tight">
-        Subscriptions cost you {usd(monthly * 12, { cents: false })} a year.
-      </h1>
-      <p className="text-sm text-ink-2">
-        Found from repeating charges. Wrong one? Tap &quot;not a subscription&quot;. Cancelled one? Mark it, and pitwall flags it if it charges you again.
-      </p>
+      <PageTitle sub="Found from repeating charges.">Subscriptions cost you {usd(monthly * 12, { cents: false })} a year.</PageTitle>
       <div className="card divide-y divide-[var(--hair)]">
-        {active.length === 0 ? <Empty>No recurring charges found yet. They show up after 2-3 charges.</Empty> : null}
+        {active.length === 0 ? <Empty>No subscriptions yet.</Empty> : null}
         {active.map((s) => (
           <Row key={s.key} s={s} />
         ))}
       </div>
       {cancelled.length ? (
         <>
-          <h2 className="pt-2 text-sm font-semibold">Cancelled</h2>
+          <h2 className="display pt-2 text-lg font-semibold">Cancelled</h2>
           <div className="card divide-y divide-[var(--hair)]">
             {cancelled.map((s) => (
               <Row key={s.key} s={s} />
@@ -55,7 +52,7 @@ function Row({ s }: { s: Subscription }) {
   return (
     <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
       <div className="min-w-0 flex-1">
-        <div className="font-medium">
+        <div className="font-semibold">
           {s.name} <span className="font-normal text-ink-2">· {s.cadence} · {label(s.category)}</span>
         </div>
         <div className="text-xs text-ink-2">

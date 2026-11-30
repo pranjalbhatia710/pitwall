@@ -134,9 +134,12 @@ describe("digest", () => {
     expect(d.data.yesterday.total).toBe(64);
     expect(d.data.online).toMatchObject({ count: 2, total: 76, topMerchant: "Amazon", topCount: 2 });
     expect(d.data.lowCash).toBe(true);
-    expect(d.text).toContain("MONDAY CHECK-IN");
-    expect(d.text).toContain("vs your usual week");
-    expect(d.subject).toMatch(/^\$64\.00 yesterday/);
+    expect(d.text).toContain("Anything unusual this week?");
+    expect(d.text).toContain("(your usual: $140)");
+    expect(d.text).toContain("Not counted: rent, tuition");
+    expect(d.subject).toMatch(/^\$64 yesterday · \$\d+ last 7 days/);
+    expect(d.data.hero).toBe("You spent $64.00 yesterday, more than your usual $20.00.");
+    expect(d.data.worth[0].text).toBe("Spending money is under $100.");
     expect(balances(accounts).netWorth).toBe(-190);
   });
 });
@@ -177,7 +180,6 @@ describe("spending report", () => {
     expect(r.merchants[0]).toMatchObject({ name: "Burrito Place", count: 9 });
     const text = r.insights.map((i) => `${i.stat} ${i.text}`).join(" | ");
     expect(text).toContain("9 meals out");
-    expect(text).toContain("+$63 on food & drink");
     expect(text).toContain("Burrito Place: 9 times this month");
   });
 });
@@ -213,5 +215,31 @@ describe("refunds and trip costs", () => {
     expect(s.total).toBe(134);
     expect(s.costsTotal).toBe(114);
     expect(s.categories[0]).toMatchObject({ category: "TRAVEL", total: 114 });
+  });
+});
+
+describe("accountability", () => {
+  it("counts days at or under your usual, and the run ending yesterday", async () => {
+    const { weekDots, runLength } = await import("./accountability");
+    const days = [30, 5, 40, 10, 12, 0, 8].map((total, i) => ({ date: `2026-11-${String(23 + i).padStart(2, "0")}`, total }));
+    const marks = weekDots(days, 16);
+    expect(marks.filter((m) => m.under).length).toBe(5);
+    expect(runLength(marks)).toBe(4);
+    expect(weekDots(days, 0)).toEqual([]);
+  });
+
+  it("tracks a weekly aim by pace, never as money left", async () => {
+    const { aimStatus, suggestAim } = await import("./accountability");
+    const { startOfWeek } = await import("../dates");
+    expect(startOfWeek("2026-11-30")).toBe("2026-11-30");
+    expect(startOfWeek("2026-12-06")).toBe("2026-11-30");
+    const food = (amount: number, date: string) => txn({ amount, date, category: "FOOD_AND_DRINK" });
+    const list = [food(20, "2026-12-01"), food(25, "2026-12-02"), txn({ amount: 100, date: "2026-12-02", category: "GENERAL_MERCHANDISE" })];
+    const s = aimStatus(list, { weekStart: "2026-11-30", category: "FOOD_AND_DRINK", amount: 60, planIf: null, planThen: null }, "2026-12-02");
+    expect(s.spent).toBe(45);
+    expect(s.dayOfWeek).toBe(3);
+    expect(s.state).toBe("ahead");
+    const past = Array.from({ length: 8 }, (_, i) => food(52, addDays("2026-11-23", -7 * i)));
+    expect(suggestAim(past, "2026-12-02", "FOOD_AND_DRINK")).toBe(50);
   });
 });

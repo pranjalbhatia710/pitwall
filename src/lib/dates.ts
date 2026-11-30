@@ -59,3 +59,21 @@ export function prettyDate(d: string): string {
 export function inRange(d: string, start: string, end: string): boolean {
   return d >= start && d <= end;
 }
+
+/** "Nov 24–26", or "Nov 28–Dec 2" across months. */
+export function dateRange(a: string, b: string): string {
+  if (a === b) return prettyDate(a);
+  if (a.slice(0, 7) === b.slice(0, 7)) return `${prettyDate(a)}–${Number(b.slice(8, 10))}`;
+  return `${prettyDate(a)}–${prettyDate(b)}`;
+}
+
+/** Monday of the week containing d. */
+export function startOfWeek(d: string): string {
+  const dow = new Date(`${d}T12:00:00Z`).getUTCDay(); // 0 = Sunday
+  return addDays(d, -((dow + 6) % 7));
+}
+
+/** Hour of the day (0-23) in the app's time zone. */
+export function hourIn(timeZone = process.env.TZ_NAME || "America/Indiana/Indianapolis", now = new Date()): number {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hourCycle: "h23" }).format(now));
+}

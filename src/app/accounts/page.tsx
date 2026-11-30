@@ -1,11 +1,13 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { requirePageSession } from "@/lib/auth";
 import { getAccounts, getItems, getSetAsides } from "@/lib/queries";
 import { balances } from "@/lib/analytics/digest";
 import { usd } from "@/lib/money";
-import { Empty, Section, Stat } from "@/components/charts";
+import { Empty, PageTitle, Section, StatStrip } from "@/components/charts";
+import { todayIn } from "@/lib/dates";
 import { ConnectBank, SubmitButton, TestDigestButton } from "@/components/client";
-import { addSetAside, disconnectBank, logout, removeSetAside, setSetAsideKind, syncNow, toggleAccountHidden } from "../actions";
+import { addSetAside, disconnectBank, logout, removeSetAside, syncNow, toggleAccountHidden } from "../actions";
 
 export default function Page() {
   return (
@@ -17,6 +19,7 @@ export default function Page() {
 
 async function Accounts() {
   await connection();
+  await requirePageSession();
   const [items, accounts, lines] = await Promise.all([getItems(), getAccounts(), getSetAsides()]);
   const setAsides = lines.filter((l) => l.kind !== "extra");
   const extras = lines.filter((l) => l.kind === "extra");
@@ -24,38 +27,43 @@ async function Accounts() {
   const b = balances(accounts, reserved, extras.reduce((s, x) => s + x.amount, 0));
   const used = items.length;
 
+  const synced = (d: Date | null) => {
+    if (!d) return "never synced";
+    const tz = process.env.TZ_NAME || "America/Indiana/Indianapolis";
+    const day = d.toLocaleDateString("en-CA", { timeZone: tz }) === todayIn() ? "today" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: tz });
+    return `synced ${day}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz })}`;
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Cash" value={usd(b.cash, { cents: false })} />
-        <Stat label="Set aside" value={usd(b.setAside, { cents: false })} />
-        <Stat label="Spending money" value={usd(b.spendable, { cents: false })} sub="cash − set aside − cards" />
-        <Stat label="Net worth" value={usd(b.netWorth, { cents: false })} sub="everything, incl. investments" />
-      </div>
+    <div className="space-y-5">
+      <PageTitle sub="Cash, minus what's set aside, minus what's on your cards.">You have {usd(b.spendable, { cents: false })} to spend.</PageTitle>
+
+      <StatStrip
+        items={[
+          { label: "Cash", value: usd(b.cash, { cents: false }) },
+          { label: "− Set aside", value: usd(b.setAside, { cents: false }) },
+          { label: "− On cards", value: usd(Math.max(0, b.creditOwed), { cents: false }), sub: b.creditOwed < 0 ? `card credit ${usd(-b.creditOwed, { cents: false })} not counted` : undefined },
+        ]}
+      />
 
       <Section title="Set aside">
-        <p className="mb-3 text-sm text-ink-2">Money that&apos;s already spoken for, like tuition or next month&apos;s rent. It comes off your spending money, and rent and tuition payments never count as spending.</p>
+        <p className="mb-3 text-sm text-ink-2">Held for tuition and rent. Never counted as spent.</p>
         {setAsides.length ? (
           <ul className="mb-4 divide-y divide-[var(--hair)]">
             {setAsides.map((x) => (
-              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <li key={x.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                 <span>
                   <span className="font-semibold">{x.name}</span>
-                  <span className="ml-2 text-xs text-ink-2">{x.kind === "monthly" ? "kept aside every month" : "one-time"}</span>
+                  {x.kind === "monthly" ? <span className="ml-2 text-xs text-ink-2">held every month</span> : null}
                 </span>
                 <span className="flex items-center gap-2">
                   <span className="num">
-                    {usd(x.amount)}
+                    {usd(x.amount, { cents: false })}
                     {x.kind === "monthly" ? <span className="text-ink-2">/mo</span> : null}
                   </span>
-                  <form action={setSetAsideKind}>
-                    <input type="hidden" name="id" value={x.id} />
-                    <input type="hidden" name="kind" value={x.kind === "monthly" ? "set_aside" : "monthly"} />
-                    <SubmitButton className="btn text-xs" pendingText="…">{x.kind === "monthly" ? "Make one-time" : "Make monthly"}</SubmitButton>
-                  </form>
                   <form action={removeSetAside}>
                     <input type="hidden" name="id" value={x.id} />
-                    <SubmitButton className="btn text-xs" pendingText="…">{x.kind === "monthly" ? "Remove" : "Paid / remove"}</SubmitButton>
+                    <SubmitButton className="btn press text-xs" pendingText="…">Remove</SubmitButton>
                   </form>
                 </span>
               </li>
@@ -63,9 +71,9 @@ async function Accounts() {
           </ul>
         ) : null}
         <form action={addSetAside} className="flex flex-wrap gap-2">
-          <input className="input flex-1" name="name" placeholder="Tuition" required maxLength={60} />
-          <input className="input w-36" name="amount" type="number" min="1" step="0.01" placeholder="12000" required />
-          <select className="input" name="kind" defaultValue="set_aside">
+          <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Tuition" required maxLength={60} />
+          <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="12000" required />
+          <select className="input" name="kind" defaultValue="set_aside" aria-label="How often">
             <option value="set_aside">One-time</option>
             <option value="monthly">Every month</option>
           </select>
@@ -74,17 +82,17 @@ async function Accounts() {
       </Section>
 
       <Section title="Other money">
-        <p className="mb-3 text-sm text-ink-2">Balances your banks don&apos;t report, like a savings vault. Added to your cash.</p>
+        <p className="mb-3 text-sm text-ink-2">Balances your banks don&apos;t report. Added to cash.</p>
         {extras.length ? (
           <ul className="mb-4 divide-y divide-[var(--hair)]">
             {extras.map((x) => (
               <li key={x.id} className="flex items-center justify-between py-2 text-sm">
                 <span className="font-semibold">{x.name}</span>
                 <span className="flex items-center gap-2">
-                  <span className="num">{usd(x.amount)}</span>
+                  <span className="num">{usd(x.amount, { cents: false })}</span>
                   <form action={removeSetAside}>
                     <input type="hidden" name="id" value={x.id} />
-                    <SubmitButton className="btn text-xs" pendingText="…">Remove</SubmitButton>
+                    <SubmitButton className="btn press text-xs" pendingText="…">Remove</SubmitButton>
                   </form>
                 </span>
               </li>
@@ -93,31 +101,37 @@ async function Accounts() {
         ) : null}
         <form action={addSetAside} className="flex flex-wrap gap-2">
           <input type="hidden" name="kind" value="extra" />
-          <input className="input flex-1" name="name" placeholder="Revolut savings, 4% APY" required maxLength={60} />
-          <input className="input w-36" name="amount" type="number" min="1" step="0.01" placeholder="550" required />
+          <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Savings vault, 4% APY" required maxLength={60} />
+          <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="500" required />
           <SubmitButton pendingText="Adding…">Add</SubmitButton>
         </form>
       </Section>
 
       <Section title="Banks" action={<span className="text-xs text-ink-2">{used} of 10 free Plaid connections used</span>}>
-        {items.length === 0 ? <Empty>No banks connected yet.</Empty> : null}
+        {items.length === 0 ? <Empty>No banks yet.</Empty> : null}
         <ul className="divide-y divide-[var(--hair)]">
           {items.map((i) => (
             <li key={i.itemId} className="py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm">
-                  <span className="font-medium">{i.institutionName ?? "Bank"}</span>
+                  <span className="font-semibold">{i.institutionName ?? "Bank"}</span>
                   <span className="ml-2 text-xs text-ink-2">
-                    {i.status === "ok" ? `synced ${i.lastSyncedAt ? i.lastSyncedAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "never"}` : i.status === "login_required" ? "needs you to log in again" : "sync error"}
+                    {i.status === "ok" ? synced(i.lastSyncedAt) : i.status === "login_required" ? "needs you to log in again" : "sync error"}
                   </span>
                   {i.error && i.status !== "ok" ? <div className="text-xs text-ink-2">{i.error}</div> : null}
                 </div>
                 <div className="flex items-center gap-2">
                   {i.status !== "ok" ? <ConnectBank itemId={i.itemId} label="Reconnect" /> : null}
-                  <form action={disconnectBank}>
-                    <input type="hidden" name="itemId" value={i.itemId} />
-                    <SubmitButton className="btn text-xs" pendingText="Removing…">Disconnect</SubmitButton>
-                  </form>
+                  <details className="relative">
+                    <summary className="btn press list-none text-xs">Disconnect…</summary>
+                    <div className="card absolute right-0 z-20 mt-2 w-64 p-3 text-xs">
+                      <p className="mb-2 text-ink-2">Removes this bank and its charges here. Free Plaid still counts it toward your 10 connections.</p>
+                      <form action={disconnectBank}>
+                        <input type="hidden" name="itemId" value={i.itemId} />
+                        <SubmitButton className="btn press text-xs" pendingText="Removing…">Yes, disconnect</SubmitButton>
+                      </form>
+                    </div>
+                  </details>
                 </div>
               </div>
               <ul className="mt-2 space-y-1">
@@ -133,7 +147,7 @@ async function Accounts() {
                         <form action={toggleAccountHidden}>
                           <input type="hidden" name="accountId" value={a.id} />
                           <input type="hidden" name="hidden" value={String(a.hidden)} />
-                          <SubmitButton className="btn text-xs">{a.hidden ? "Show" : "Hide"}</SubmitButton>
+                          <SubmitButton className="btn press text-xs">{a.hidden ? "Show" : "Hide"}</SubmitButton>
                         </form>
                       </span>
                     </li>
@@ -144,6 +158,7 @@ async function Accounts() {
         </ul>
         <div className="mt-4 flex flex-wrap items-start gap-3 border-t border-hair pt-4">
           <ConnectBank />
+          <p className="w-full text-xs text-ink-2">Connecting a bank? Do it in your browser, not the installed app, so the bank can send you back.</p>
           <form action={syncNow}>
             <SubmitButton pendingText="Syncing…">Sync now</SubmitButton>
           </form>

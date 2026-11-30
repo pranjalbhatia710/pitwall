@@ -1,8 +1,9 @@
 import type { Account, Budget, Txn } from "../types";
 import { addDays, dayOfMonth, daysInMonth, monthLabel, prettyDate, startOfMonth } from "../dates";
-import { displayName, effectiveCategory, label, round2, spend, usd } from "../money";
+import { NOT_COUNTED_LINE, displayName, effectiveCategory, label, round2, spend, usd } from "../money";
 import { budgetStatuses, dailySeries, monthToDate, spendingTxns } from "./spending";
 import { upcomingRenewals, type Subscription } from "./subscriptions";
+import type { AimStatus } from "./accountability";
 
 export type Balances = {
   cash: number;
@@ -31,7 +32,8 @@ export function balances(accounts: Account[], setAsideTotal = 0, extraCash = 0):
     loans: round2(loans),
     investments: round2(investments),
     netWorth: round2(cash + investments - creditOwed - loans),
-    spendable: round2(cash - setAsideTotal - creditOwed),
+    // A card credit (you overpaid) isn't spendable cash, so only what you owe comes off.
+    spendable: round2(cash - setAsideTotal - Math.max(0, creditOwed)),
     setAside: round2(setAsideTotal),
   };
 }
@@ -47,6 +49,7 @@ export type DigestInput = {
   hourlyWage?: number;
   lowBalance?: number;
   appUrl?: string;
+  aim?: AimStatus | null;
 };
 
 export type Digest = {
@@ -65,6 +68,8 @@ export type Digest = {
     bigPurchases: { name: string; amount: number; date: string }[];
     balances: Balances;
     lowCash: boolean;
+    worth: WorthItem[];
+    hero: string;
   };
 };
 
@@ -120,7 +125,7 @@ export function buildDigest(input: DigestInput): Digest {
     .map((s) => ({ name: s.name, yearly: s.yearlyCost }));
   const budgets = budgetStatuses(txns, input.budgets, monthRef).filter((b) => b.state !== "ok");
 
-  const renewals = upcomingRenewals(input.subscriptions, today, 3).map((s) => ({ name: s.name, amount: s.lastAmount, date: s.nextDate }));
+  const renewals = upcomingRenewals(input.subscriptions, today, 7).map((s) => ({ name: s.name, amount: s.lastAmount, date: s.nextDate }));
   const priceHikes = input.subscriptions
     .filter((s) => s.priceChange && s.priceChange.date >= addDays(today, -7))
     .map((s) => ({ name: s.name, from: s.priceChange!.from, to: s.priceChange!.to }));
@@ -133,81 +138,43 @@ export function buildDigest(input: DigestInput): Digest {
   const bal = balances(input.accounts, input.setAsideTotal ?? 0, input.extraCash ?? 0);
   const lowCash = input.accounts.some((a) => a.type === "depository") && bal.spendable < (input.lowBalance ?? 100);
 
-  const subject = `${usd(yTotal)} yesterday · ${usd(weekTotal, { cents: false })} this week · ${usd(month.spent, { cents: false })} in ${month.label}`;
-
-  // ---- plain text (also what the daily Claude summary reads) ----
-  const lines: string[] = [];
-  const vsUsual =
-    usualPerDay > 0
-      ? yTotal > usualPerDay * 1.25
-        ? ` (more than your usual ${usd(usualPerDay)}/day)`
-        : yTotal < usualPerDay * 0.75
-          ? ` (less than your usual ${usd(usualPerDay)}/day)`
-          : ` (about your usual ${usd(usualPerDay)}/day)`
-      : "";
-  lines.push(`YESTERDAY (${prettyDate(y)}): ${usd(yTotal)} across ${yTxns.length} purchase${yTxns.length === 1 ? "" : "s"}${vsUsual}`);
-  for (const t of top) lines.push(`  - ${t.name}: ${usd(t.amount)}`);
-  // Opportunity-cost framing has weak evidence, so it is opt-in and only shown on big days.
-  if (input.hourlyWage && yTotal > Math.max(50, usualPerDay * 2)) lines.push(`  That's about ${round2(yTotal / input.hourlyWage)} hours of work at ${usd(input.hourlyWage)}/hr.`);
-
-  lines.push("");
-  lines.push(`LAST 7 DAYS: ${usd(weekTotal)}` + (usualWeek > 0 ? ` vs your usual week of ${usd(usualWeek)}` : ""));
-  if (online.count) {
-    lines.push(
-      `  ${online.count} online order${online.count === 1 ? "" : "s"}, ${usd(online.total)}` +
-        (topMerchant && topCount > 1 ? ` (${topCount} from ${topMerchant})` : ""),
-    );
-  }
-
-  lines.push("");
+  const worth = worthALook({ lowCash, lowBalance: input.lowBalance ?? 100, subscriptions: input.subscriptions, budgets, priceHikes, newSubscriptions, bigPurchases, renewals, online });
+  const hero = heroSentence(yTotal, usualPerDay);
   const pace =
     Math.abs(month.paceHigh - month.paceLow) < 10
       ? usd(month.paceHigh, { cents: false })
-      : `${usd(month.paceLow, { cents: false })}-${usd(month.paceHigh, { cents: false })}`;
-  lines.push(
-    `${month.label.toUpperCase()} SO FAR: ${usd(month.spent)}, on pace for ${pace}` +
-      (month.lastMonthSoFar > 0 ? ` (last month at this point: ${usd(month.lastMonthSoFar)})` : ""),
-  );
+      : `${usd(month.paceLow, { cents: false })}–${usd(month.paceHigh, { cents: false })}`;
+  const subject = `${usd(yTotal, { cents: false })} yesterday · ${usd(weekTotal, { cents: false })} last 7 days · ${usd(month.spent, { cents: false })} in ${month.label}`;
 
-  if (budgets.length) {
-    lines.push("");
-    lines.push("BUDGETS TO WATCH:");
-    for (const b of budgets) {
-      lines.push(`  - ${label(b.category)}: ${usd(b.spent)} of ${usd(b.limit)} (${Math.round(b.pct * 100)}%)${b.state === "over" ? ", past the limit" : `, on pace for ${usd(b.projected)}`}`);
-    }
+  // ---- plain text: the Home page in words (also what the daily Claude summary reads) ----
+  const lines: string[] = [hero, ""];
+  lines.push(`Last 7 days: ${usd(weekTotal, { cents: false })}` + (usualWeek > 0 ? ` (your usual: ${usd(usualWeek, { cents: false })})` : ""));
+  lines.push(`${month.label} so far: ${usd(month.spent, { cents: false })}, on pace for ${pace}`);
+  lines.push(`Spending money: ${usd(bal.spendable, { cents: false })}`);
+  if (input.aim) {
+    const a = input.aim;
+    lines.push(`This week's aim: ${usd(a.spent, { cents: false })} of ${usd(a.aim.amount, { cents: false })}${a.aim.category ? ` on ${label(a.aim.category).toLowerCase()}` : ""}`);
   }
-  if (bigPurchases.length) {
-    lines.push("");
-    lines.push("BIG PURCHASES:");
-    for (const p of bigPurchases) lines.push(`  - ${p.name}: ${usd(p.amount)} on ${prettyDate(p.date)}`);
+  // Opportunity-cost framing has weak evidence, so it is opt-in and only shown on big days.
+  if (input.hourlyWage && yTotal > Math.max(50, usualPerDay * 2)) lines.push(`That's about ${round2(yTotal / input.hourlyWage)} hours of work at ${usd(input.hourlyWage)}/hr.`);
+  if (worth.length) {
+    lines.push("", "Worth a look:");
+    for (const w of worth) lines.push(`- ${w.text}${w.amount ? ` ${w.amount}` : ""}`);
   }
-  if (renewals.length || priceHikes.length || newSubscriptions.length) {
-    lines.push("");
-    lines.push("SUBSCRIPTIONS:");
-    for (const n of newSubscriptions) lines.push(`  - New recurring charge: ${n.name} (${usd(n.yearly, { cents: false })}/yr)`);
-    for (const r of renewals) lines.push(`  - ${r.name} renews ${prettyDate(r.date)} (${usd(r.amount)})`);
-    for (const p of priceHikes) lines.push(`  - ${p.name} went up: ${usd(p.from)} -> ${usd(p.to)}`);
-  }
-  lines.push("");
-  lines.push(
-    `SPENDING MONEY: ${usd(bal.spendable)}${bal.creditOwed > 0 ? ` (after ${usd(bal.creditOwed)} on cards)` : ""}` +
-      (lowCash ? `  LOW: under ${usd(input.lowBalance ?? 100)}` : ""),
-  );
   // Weekly check-in: asking about upcoming one-offs is what fixed underestimates in Howard et al. (2022).
-  if (new Date(`${today}T12:00:00Z`).getUTCDay() === 1) {
-    lines.push("");
-    lines.push("MONDAY CHECK-IN: anything unusual coming up this week (trip, gift, event)? Add it as a trip in pitwall so it doesn't surprise you.");
-  }
-  if (input.appUrl) {
-    lines.push("");
-    lines.push(`Open pitwall: ${input.appUrl}`);
-  }
+  if (new Date(`${today}T12:00:00Z`).getUTCDay() === 1) lines.push("", "Anything unusual this week? Add it as a trip.");
+  lines.push("", NOT_COUNTED_LINE);
+  if (input.appUrl) lines.push(`Open pitwall: ${input.appUrl}`);
   const text = lines.join("\n");
 
   return {
     subject,
     text,
-    html: toHtml(subject, text),
+    html: toHtml({ hero, stats: [
+      ["Last 7 days", usd(weekTotal, { cents: false }), usualWeek > 0 ? `your usual: ${usd(usualWeek, { cents: false })}` : ""],
+      [`${month.label} so far`, usd(month.spent, { cents: false }), `on pace for ${pace}`],
+      ["Spending money", usd(bal.spendable, { cents: false }), lowCash ? `low: under ${usd(input.lowBalance ?? 100, { cents: false })}` : "after set-asides and cards"],
+    ], worth, aim: input.aim ?? null, monday: new Date(`${today}T12:00:00Z`).getUTCDay() === 1, appUrl: input.appUrl }),
     data: {
       yesterday: { date: y, total: yTotal, count: yTxns.length, usualPerDay, top },
       week: { total: weekTotal, usual: usualWeek },
@@ -220,27 +187,70 @@ export function buildDigest(input: DigestInput): Digest {
       bigPurchases,
       balances: bal,
       lowCash,
+      worth,
+      hero,
     },
   };
 }
 
-function esc(s: string) {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** The one sentence Home and the email both open with. Same 25% band everywhere. */
+export function heroSentence(total: number, usual: number): string {
+  if (total <= 0) return "No spending yesterday.";
+  if (usual <= 0) return `You spent ${usd(total)} yesterday.`;
+  const r = total / usual;
+  return `You spent ${usd(total)} yesterday, ${r > 1.25 ? "more than" : r < 0.75 ? "less than" : "about"} your usual ${usd(usual)}.`;
 }
 
-function toHtml(subject: string, text: string) {
-  const body = text
-    .split("\n")
-    .map((l) => {
-      if (!l.trim()) return '<div style="height:10px"></div>';
-      if (/^[A-Z][A-Z .]+[:(]/.test(l)) return `<div style="font-weight:600;margin-top:4px">${esc(l)}</div>`;
-      return `<div style="color:#333">${esc(l)}</div>`;
-    })
-    .join("");
-  return `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f6f4;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5">
-<div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e5e0;border-radius:10px;padding:20px 22px">
-<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#888">pitwall · daily</div>
-<div style="font-size:18px;font-weight:600;margin:4px 0 14px">${esc(subject)}</div>${body}</div></body></html>`;
+export type WorthItem = { key: string; text: string; amount?: string; href: string };
+
+/** Up to four things that need you, most urgent first. Home and the email show the same list. */
+export function worthALook(x: {
+  lowCash: boolean;
+  lowBalance: number;
+  subscriptions: Subscription[];
+  budgets: ReturnType<typeof budgetStatuses>;
+  priceHikes: { name: string; from: number; to: number }[];
+  newSubscriptions: { name: string; yearly: number }[];
+  bigPurchases: { name: string; amount: number; date: string }[];
+  renewals: { name: string; amount: number; date: string }[];
+  online: { count: number; total: number };
+}): WorthItem[] {
+  const out: WorthItem[] = [];
+  if (x.lowCash) out.push({ key: "low", text: `Spending money is under ${usd(x.lowBalance, { cents: false })}.`, href: "/accounts" });
+  for (const s of x.subscriptions.filter((s) => s.chargedAfterCancel)) out.push({ key: `cancel-${s.key}`, text: `${s.name} charged you after you cancelled.`, amount: usd(s.lastAmount), href: "/subscriptions" });
+  for (const b of x.budgets.filter((b) => b.state === "over")) out.push({ key: `budget-${b.category}`, text: `${label(b.category)} is past its ${usd(b.limit, { cents: false })} budget.`, href: "/budgets" });
+  for (const p of x.priceHikes) out.push({ key: `hike-${p.name}`, text: `${p.name} went up: ${usd(p.from)} → ${usd(p.to)}.`, href: "/subscriptions" });
+  for (const n of x.newSubscriptions) out.push({ key: `new-${n.name}`, text: `New recurring charge: ${n.name}, ${usd(n.yearly, { cents: false })}/yr.`, href: "/subscriptions" });
+  for (const b of x.bigPurchases) out.push({ key: `big-${b.name}-${b.date}`, text: `${b.name}, ${prettyDate(b.date)}.`, amount: usd(b.amount, { cents: false }), href: `/transactions?q=${encodeURIComponent(b.name)}` });
+  for (const r of x.renewals) out.push({ key: `renew-${r.name}`, text: `${r.name} renews ${prettyDate(r.date)}.`, amount: usd(r.amount), href: "/subscriptions" });
+  if (x.online.count >= 2) out.push({ key: "online", text: `${x.online.count} online orders this week.`, amount: usd(x.online.total, { cents: false }), href: "/transactions" });
+  return out.slice(0, 4);
+}
+
+function esc(s: string) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** The email looks like the app: cream page, one ink-outlined card, sentence-case labels. */
+function toHtml(x: { hero: string; stats: [string, string, string][]; worth: WorthItem[]; aim: AimStatus | null; monday: boolean; appUrl?: string }) {
+  const base = x.appUrl?.replace(/\/$/, "");
+  const stat = ([l, v, sub]: [string, string, string]) =>
+    `<td style="padding:10px 12px;border:2px solid #1b1b1b;border-radius:14px;background:#fff;vertical-align:top"><div style="font-size:12px;font-weight:700;color:#5f5a52">${esc(l)}</div><div style="font-size:22px;font-weight:800;margin-top:2px">${esc(v)}</div>${sub ? `<div style="font-size:12px;color:#5f5a52">${esc(sub)}</div>` : ""}</td>`;
+  const worth = x.worth.length
+    ? `<div style="font-weight:800;margin:18px 0 6px">Worth a look</div>` +
+      x.worth.map((w) => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid #ebe3d5"><span>${base ? `<a style="color:#1b1b1b" href="${esc(base + w.href)}">${esc(w.text)}</a>` : esc(w.text)}</span><b>${esc(w.amount ?? "")}</b></div>`).join("")
+    : "";
+  const aim = x.aim ? `<div style="margin-top:14px">This week&#39;s aim: <b>${esc(usd(x.aim.spent, { cents: false }))}</b> of ${esc(usd(x.aim.aim.amount, { cents: false }))}${x.aim.aim.category ? ` on ${esc(label(x.aim.aim.category).toLowerCase())}` : ""}.</div>` : "";
+  return `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#fff8ec;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1b1b1b">
+<div style="max-width:560px;margin:0 auto;background:#fff;border:2px solid #1b1b1b;border-radius:18px;box-shadow:3px 3px 0 #1b1b1b;padding:20px 22px">
+<div style="font-size:13px;font-weight:700;color:#5f5a52">pitwall</div>
+<div style="font-size:22px;font-weight:800;line-height:1.25;margin:4px 0 14px">${esc(x.hero)}</div>
+<table role="presentation" style="width:100%;border-collapse:separate;border-spacing:6px 0;margin:0 -6px"><tr>${x.stats.map(stat).join("")}</tr></table>
+${aim}${worth}
+${x.monday ? `<div style="margin-top:16px">Anything unusual this week? Add it as a trip.</div>` : ""}
+<div style="margin-top:16px;font-size:12px;color:#5f5a52">${esc(NOT_COUNTED_LINE)}</div>
+${base ? `<div style="margin-top:12px"><a href="${esc(base)}" style="display:inline-block;background:#ffd84d;border:2px solid #1b1b1b;border-radius:999px;padding:6px 14px;font-weight:700;color:#1b1b1b;text-decoration:none">Open pitwall</a></div>` : ""}
+</div></body></html>`;
 }
 
 export function monthStart(today: string) {

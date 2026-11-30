@@ -78,6 +78,8 @@ export const transactions = pgTable(
     channel: text("channel"), // online | in store | other
     logoUrl: text("logo_url"),
     categoryOverride: text("category_override"),
+    /** Your own words for a charge, e.g. "Flight to Denver (paid Sam back)". Never touched by sync. */
+    note: text("note"),
     excluded: boolean("excluded").notNull().default(false),
     tripId: integer("trip_id").references(() => trips.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -130,5 +132,17 @@ export const tripCosts = pgTable("trip_costs", {
 /** Failed password attempts, for a simple lockout (5 wrong tries in 15 minutes). */
 export const loginAttempts = pgTable("login_attempts", {
   id: serial("id").primaryKey(),
+  /** Keyed hash of the caller's IP, never the IP itself. */
+  ipHash: text("ip_hash").notNull().default(""),
   at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** One self-set aim per Mon–Sun week, with an optional if-then plan. */
+export const weeklyAims = pgTable("weekly_aims", {
+  weekStart: date("week_start").primaryKey(),
+  category: text("category"),
+  amount: money("amount").notNull(),
+  planIf: text("plan_if"),
+  planThen: text("plan_then"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

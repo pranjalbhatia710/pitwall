@@ -1,32 +1,54 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
-import { and, count, eq, gt, inArray } from "drizzle-orm";
+import { createHmac } from "node:crypto";
+import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { SESSION_COOKIE, SESSION_DAYS, createSessionValue, passwordMatches } from "@/lib/session";
 import { removeItem, syncAll } from "@/lib/sync";
 import { makeDigest } from "@/lib/overview";
 import { sendDigestEmail } from "@/lib/email";
-import { SPENDING_CATEGORIES } from "@/lib/money";
+import { CATEGORY_LABELS, SPENDING_CATEGORIES } from "@/lib/money";
+const CATEGORY_KEYS = new Set(Object.keys(CATEGORY_LABELS));
 import { requireSession } from "@/lib/auth";
+import { startOfWeek, todayIn } from "@/lib/dates";
 
-const { budgets, subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts } = schema;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const { budgets, subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims } = schema;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = { test: (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d) };
+/** Form ids must be positive integers. */
+function idOf(form: FormData, key: string): number | null {
+  const n = Number(form.get(key));
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
 
 export async function login(_prev: string | null, form: FormData): Promise<string | null> {
   const pw = String(form.get("password") ?? "").slice(0, 200);
   const db = getDb();
+  const h = await headers();
+  const ip = h.get("x-real-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ipHash = createHmac("sha256", "pitwall-login").update(ip).digest("hex").slice(0, 32);
   const since = new Date(Date.now() - 15 * 60_000);
-  const [{ n }] = await db.select({ n: count() }).from(loginAttempts).where(gt(loginAttempts.at, since));
-  if (n >= 5) return "Too many wrong tries. Wait 15 minutes.";
+  // Record the try first, then count: parallel guesses can't all slip under the limit.
+  const [{ id }] = await db.insert(loginAttempts).values({ ipHash }).returning({ id: loginAttempts.id });
+  const [{ mine, all }] = await db
+    .select({
+      mine: sql<number>`count(*) filter (where ${loginAttempts.ipHash} = ${ipHash})::int`,
+      all: sql<number>`count(*)::int`,
+    })
+    .from(loginAttempts)
+    .where(gt(loginAttempts.at, since));
+  if (mine > 5 || all > 100) {
+    await db.delete(loginAttempts).where(eq(loginAttempts.id, id));
+    return "Too many tries. Wait 15 minutes.";
+  }
   if (!passwordMatches(pw)) {
-    await db.insert(loginAttempts).values({});
     await new Promise((r) => setTimeout(r, 800));
     return "Wrong password.";
   }
-  await db.delete(loginAttempts);
+  await db.delete(loginAttempts).where(or(eq(loginAttempts.ipHash, ipHash), lt(loginAttempts.at, new Date(Date.now() - 86_400_000))));
   (await cookies()).set(SESSION_COOKIE, createSessionValue(), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -57,13 +79,16 @@ export async function sendTestDigest(): Promise<string> {
 
 export async function disconnectBank(form: FormData) {
   await requireSession();
-  await removeItem(String(form.get("itemId")));
+  const itemId = String(form.get("itemId") ?? "").slice(0, 100);
+  if (!itemId) return;
+  await removeItem(itemId);
   refresh();
 }
 
 export async function toggleAccountHidden(form: FormData) {
   await requireSession();
-  const id = String(form.get("accountId"));
+  const id = String(form.get("accountId") ?? "").slice(0, 100);
+  if (!id) return;
   const hidden = form.get("hidden") === "true";
   await getDb().update(accounts).set({ hidden: !hidden }).where(eq(accounts.accountId, id));
   refresh();
@@ -82,7 +107,9 @@ export async function addSetAside(form: FormData) {
 
 export async function removeSetAside(form: FormData) {
   await requireSession();
-  await getDb().delete(setAsides).where(eq(setAsides.id, Number(form.get("id"))));
+  const id = idOf(form, "id");
+  if (!id) return;
+  await getDb().delete(setAsides).where(eq(setAsides.id, id));
   refresh();
 }
 
@@ -90,7 +117,7 @@ export async function saveBudget(form: FormData) {
   await requireSession();
   const category = String(form.get("category"));
   const limit = Number(form.get("limit"));
-  if (!SPENDING_CATEGORIES.includes(category) || !Number.isFinite(limit) || limit <= 0) return;
+  if (!SPENDING_CATEGORIES.includes(category) || !Number.isFinite(limit) || limit <= 0 || limit > 10_000_000) return;
   await getDb()
     .insert(budgets)
     .values({ category, monthlyLimit: limit })
@@ -106,7 +133,8 @@ export async function deleteBudget(form: FormData) {
 
 export async function setSubscriptionStatus(form: FormData) {
   await requireSession();
-  const merchantKey = String(form.get("key"));
+  const merchantKey = String(form.get("key") ?? "").slice(0, 200);
+  if (!merchantKey) return;
   const status = String(form.get("status"));
   const db = getDb();
   if (status === "auto") {
@@ -122,36 +150,42 @@ export async function setSubscriptionStatus(form: FormData) {
 
 export async function createTrip(form: FormData) {
   await requireSession();
-  const name = String(form.get("name") ?? "").trim() || "Trip";
+  const name = String(form.get("name") ?? "").trim().slice(0, 60) || "Trip";
   const startDate = String(form.get("startDate"));
   const endDate = String(form.get("endDate"));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) return;
+  if (!DATE.test(startDate) || !DATE.test(endDate) || endDate < startDate) return;
   const [t] = await getDb().insert(trips).values({ name, startDate, endDate }).returning({ id: trips.id });
   redirect(`/trips/${t.id}`);
 }
 
 export async function deleteTrip(form: FormData) {
   await requireSession();
-  await getDb().delete(trips).where(eq(trips.id, Number(form.get("tripId"))));
+  const id = idOf(form, "tripId");
+  if (!id) return;
+  await getDb().delete(trips).where(eq(trips.id, id));
   redirect("/trips");
 }
 
 export async function tagToTrip(form: FormData) {
   await requireSession();
-  const tripId = form.get("tripId") ? Number(form.get("tripId")) : null;
-  const ids = form.getAll("txnId").map(String);
+  const tripId = form.get("tripId") ? idOf(form, "tripId") : null;
+  if (form.get("tripId") && !tripId) return;
+  const ids = form.getAll("txnId").map(String).filter((x) => x.length <= 100).slice(0, 500);
   if (ids.length) await getDb().update(transactions).set({ tripId }).where(inArray(transactions.transactionId, ids));
   refresh();
 }
 
 export async function updateTransaction(form: FormData) {
   await requireSession();
-  const id = String(form.get("txnId"));
+  const id = String(form.get("txnId") ?? "").slice(0, 100);
+  if (!id) return;
   const override = String(form.get("category") ?? "");
   const excluded = form.get("excluded") === "on";
+  const note = String(form.get("note") ?? "").trim().slice(0, 80) || null;
+  if (override && !CATEGORY_KEYS.has(override)) return;
   await getDb()
     .update(transactions)
-    .set({ categoryOverride: override || null, excluded })
+    .set({ categoryOverride: override || null, excluded, note })
     .where(eq(transactions.transactionId, id));
   refresh();
 }
@@ -159,13 +193,16 @@ export async function updateTransaction(form: FormData) {
 export async function setSetAsideKind(form: FormData) {
   await requireSession();
   const kind = form.get("kind") === "monthly" ? "monthly" : "set_aside";
-  await getDb().update(setAsides).set({ kind }).where(eq(setAsides.id, Number(form.get("id"))));
+  const id = idOf(form, "id");
+  if (!id) return;
+  await getDb().update(setAsides).set({ kind }).where(eq(setAsides.id, id));
   refresh();
 }
 
 export async function updateTrip(form: FormData) {
   await requireSession();
-  const id = Number(form.get("tripId"));
+  const id = idOf(form, "tripId");
+  if (!id) return;
   const name = String(form.get("name") ?? "").trim().slice(0, 60) || "Trip";
   const startDate = String(form.get("startDate"));
   const endDate = String(form.get("endDate"));
@@ -176,7 +213,8 @@ export async function updateTrip(form: FormData) {
 
 export async function addTripCost(form: FormData) {
   await requireSession();
-  const tripId = Number(form.get("tripId"));
+  const tripId = idOf(form, "tripId");
+  if (!tripId) return;
   const name = String(form.get("name") ?? "").trim().slice(0, 60);
   const amount = Number(form.get("amount"));
   const date = String(form.get("date"));
@@ -189,6 +227,26 @@ export async function removeTripCost(form: FormData) {
   await requireSession();
   await getDb()
     .delete(tripCosts)
-    .where(and(eq(tripCosts.id, Number(form.get("id"))), eq(tripCosts.tripId, Number(form.get("tripId")))));
+    .where(and(eq(tripCosts.id, idOf(form, "id") ?? -1), eq(tripCosts.tripId, idOf(form, "tripId") ?? -1)));
+  refresh();
+}
+
+export async function saveWeeklyAim(form: FormData) {
+  await requireSession();
+  const weekStart = startOfWeek(todayIn());
+  const rawCat = String(form.get("category") ?? "");
+  const category = rawCat && SPENDING_CATEGORIES.includes(rawCat) ? rawCat : null;
+  const amount = Number(form.get("amount"));
+  if (!Number.isFinite(amount) || amount < 1 || amount > 100_000) return;
+  const planIf = String(form.get("planIf") ?? "").trim().slice(0, 80) || null;
+  const planThen = String(form.get("planThen") ?? "").trim().slice(0, 80) || null;
+  const row = { category, amount, planIf: planIf && planThen ? planIf : null, planThen: planIf && planThen ? planThen : null };
+  await getDb().insert(weeklyAims).values({ weekStart, ...row }).onConflictDoUpdate({ target: weeklyAims.weekStart, set: row });
+  refresh();
+}
+
+export async function clearWeeklyAim() {
+  await requireSession();
+  await getDb().delete(weeklyAims).where(eq(weeklyAims.weekStart, startOfWeek(todayIn())));
   refresh();
 }

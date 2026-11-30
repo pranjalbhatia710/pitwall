@@ -16,6 +16,7 @@
   --good-text: #006c10;
   --warn: #fbb315;
   --serious: #f18a59;
+  --peach: #fde2d3;
   --bad: #dc3c3d;
   --accent: #2370cd;
   --shadow: 3px 3px 0 var(--ink);
@@ -35,6 +36,8 @@
   --color-good-text: var(--good-text);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-serious: var(--serious);
+  --color-peach: var(--peach);
   --color-accent: var(--accent);
   --font-sans: var(--font-body);
 }
@@ -42,7 +45,7 @@
 body {
   background: var(--page);
   color: var(--ink);
-  font-family: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-body), -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 }
 
 .display {
@@ -75,7 +78,7 @@ body {
   cursor: pointer;
   transition: transform 80ms ease, box-shadow 80ms ease;
 }
-.btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+@media (hover: hover) { .btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); } }
 .btn:active { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--ink); }
 .btn:disabled { opacity: 0.6; cursor: default; transform: none; }
 .btn-primary { background: var(--sun); }
@@ -102,3 +105,62 @@ body {
 }
 
 summary::-webkit-details-marker { display: none; }
+
+
+/* ---------- native feel ---------- */
+:root { --ease-out: cubic-bezier(.2,.8,.2,1); --ease-pop: cubic-bezier(.34,1.56,.64,1); }
+html { background: var(--page); -webkit-text-size-adjust: 100%; }
+a, button, summary, label, select { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+summary::-webkit-details-marker { display: none; }
+
+@layer components {
+  /* Tappable cards and rows sink into their shadow, like the buttons. */
+  .press { transition: transform 80ms ease, box-shadow 80ms ease; }
+  .press:active { transform: translate(2px, 2px); }
+  .card.press:active { box-shadow: 1px 1px 0 var(--ink); }
+  .press-soft { transition: opacity 80ms ease; }
+  .press-soft:active { opacity: .6; }
+}
+
+.tabbar {
+  position: fixed; inset: auto 0 0 0; z-index: 40; display: flex; background: var(--page);
+  border-top: 2px solid var(--ink);
+  padding-bottom: env(safe-area-inset-bottom); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.tab { flex: 1; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 700; color: var(--ink-2); }
+.tab[aria-current="page"] { color: var(--ink); }
+.tab-pill { transition: transform 80ms ease, background 120ms ease; }
+.tab:active .tab-pill { transform: scale(.92); }
+.main-pad { padding-bottom: calc(58px + env(safe-area-inset-bottom) + 28px); }
+@media (min-width: 640px) { .main-pad { padding-bottom: 80px; } .tabbar { display: none; } }
+@media (display-mode: standalone) { .topnav { padding-top: max(20px, env(safe-area-inset-top)); } }
+@media (max-width: 639px) { .input { font-size: 16px; } }
+
+/* ---------- motion: warm, small, and only when the system allows it ---------- */
+.grow-x { transform-origin: left center; }
+@media (prefers-reduced-motion: no-preference) {
+  .rise { animation: rise 320ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 50ms); }
+  .bar-grow { transform-origin: bottom; animation: grow-y 420ms cubic-bezier(.22,1.2,.36,1) both; animation-delay: calc(var(--i, 0) * 12ms); }
+  .grow-x { animation: grow-x 500ms var(--ease-out) 120ms both; }
+  .usual-line { animation: fade 300ms ease-out 500ms both; }
+  .dot-pop { animation: pop 260ms var(--ease-pop) both; animation-delay: calc(200ms + var(--i, 0) * 40ms); }
+
+  .tally-body, .tally-eyes, .tally-crest rect { transform-box: fill-box; }
+  .tally-body { transform-origin: 50% 100%; animation: breathe 3.6s ease-in-out infinite alternate; }
+  .tally-rest .tally-body { animation-duration: 5s; }
+  .tally-eyes { transform-origin: 50% 50%; animation: blink 5.2s linear infinite; }
+  .tally-crest rect { transform-origin: 50% 100%; animation: grow-y 500ms var(--ease-pop) both; animation-delay: calc(300ms + var(--i) * 80ms); }
+  .tally-alert { animation: hop 420ms var(--ease-out) 600ms 1; }
+  .tally-cheer .tally-crest rect { animation: grow-y 500ms var(--ease-pop) both, wave 600ms var(--ease-pop) calc(900ms + var(--i) * 90ms) 1; }
+  .tally:active .tally-body { animation: none; transform: scale(1.06, .92); transition: transform 120ms var(--ease-out); }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes breathe { to { transform: scale(.985, 1.03); } }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(.1); } }
+@keyframes hop { 40% { transform: translateY(-6px); } }
+@keyframes wave { 50% { transform: scaleY(1.35); } }

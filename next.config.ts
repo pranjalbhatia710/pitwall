@@ -11,7 +11,24 @@ const nextConfig: NextConfig = {
         headers: [
           // Nobody can frame the app (clickjacking), sniff types, or see where you came from.
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "default-src 'self'",
+              // Next.js inlines its bootstrap scripts; Plaid Link loads from its CDN.
+              "script-src 'self' 'unsafe-inline' https://cdn.plaid.com",
+              "connect-src 'self' https://*.plaid.com",
+              "frame-src https://cdn.plaid.com https://*.plaid.com",
+              "img-src 'self' data: blob: https://*.plaid.com",
+              "style-src 'self' 'unsafe-inline'",
+              "font-src 'self' data:",
+              "manifest-src 'self'",
+              "frame-ancestors 'none'",
+              "base-uri 'self'",
+              "form-action 'self'",
+              "object-src 'none'",
+            ].join("; "),
+          },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },

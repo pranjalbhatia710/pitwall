@@ -1,5 +1,6 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { SafeError } from "./errors";
 
 /**
  * Plaid access tokens are encrypted at rest with AES-256-GCM.
@@ -9,7 +10,7 @@ function key() {
   // ENCRYPTION_KEY wins if set; otherwise derive a separate key from APP_SECRET.
   const base = (process.env.ENCRYPTION_KEY || process.env.APP_SECRET || "").trim();
   if (base.length < 32) {
-    throw new Error("APP_SECRET is too short. Set it to a long random string (run: openssl rand -base64 32), then redeploy.");
+    throw new SafeError("APP_SECRET is too short. Set it to a long random string (run: openssl rand -base64 32), then redeploy.");
   }
   return createHash("sha256").update(process.env.ENCRYPTION_KEY ? base : `enc:${base}`).digest();
 }
@@ -28,9 +29,13 @@ export function encrypt(plain: string): string {
 }
 
 export function decrypt(payload: string): string {
-  const [v, iv, tag, enc] = payload.split(".");
+  const [v, ivB64, tagB64, enc] = payload.split(".");
   if (v !== "v1") throw new Error("Unknown token format");
-  const decipher = createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64"));
-  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  const iv = Buffer.from(ivB64, "base64");
+  const tag = Buffer.from(tagB64, "base64");
+  // Pin the sizes: GCM would otherwise accept short tags.
+  if (iv.length !== 12 || tag.length !== 16) throw new Error("Bad token");
+  const decipher = createDecipheriv("aes-256-gcm", key(), iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(Buffer.from(enc, "base64")), decipher.final()]).toString("utf8");
 }

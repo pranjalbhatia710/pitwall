@@ -41,6 +41,23 @@ The cron in `vercel.json` runs once a day at 12:00 UTC (Hobby fires it sometime 
 
 All settings are listed in [.env.example](.env.example).
 
+## Security
+
+- Everything except the login page needs your session; pages, server actions and API routes each check it.
+- Login: 5 wrong tries per IP in 15 minutes locks that IP out (100 in total across IPs).
+- Bank tokens are encrypted with AES-256-GCM. Transactions themselves sit in your own Postgres.
+- Only production builds migrate the database. Give your secrets to the Production environment only.
+- Pages send a strict Content-Security-Policy, no framing, no referrer.
+
+**Rotation runbook**
+
+| To… | Change | Effect |
+|---|---|---|
+| Log out every device | `SESSION_SECRET` (or `APP_PASSWORD`) | Everyone signs in again |
+| Replace a leaked Plaid secret | Rotate it in the Plaid dashboard, paste into `PLAID_SECRET` | Banks stay connected |
+| Replace a leaked cron secret | `CRON_SECRET` | Next cron uses the new one |
+| `APP_SECRET` | Don't, unless you'll reconnect every bank | Stored tokens become unreadable |
+
 ## Run locally
 
 ```bash

@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { requirePageSession } from "@/lib/auth";
 import { loadOverview } from "@/lib/overview";
 import { budgetStatuses, byCategory, spendingTxns } from "@/lib/analytics/spending";
 import { addDays, startOfMonth } from "@/lib/dates";
 import { SPENDING_CATEGORIES, label, round2, usd } from "@/lib/money";
-import { BudgetMeter, Empty, Section } from "@/components/charts";
+import { BudgetMeter, Empty, PageTitle, Section } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
 import { deleteBudget, saveBudget } from "../actions";
 
@@ -18,6 +19,7 @@ export default function Page() {
 
 async function Budgets() {
   await connection();
+  await requirePageSession();
   const { today, txns, budgets } = await loadOverview();
   const rows = budgetStatuses(txns, budgets, today);
   // Typical month per category = average of the last 3 full months, as a starting point.
@@ -26,7 +28,9 @@ async function Budgets() {
   const typical = new Map(byCategory(spendingTxns(txns, start, end)).map((c) => [c.category, round2(c.total / 3)]));
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1fr_320px]">
+    <div className="space-y-5">
+      <PageTitle sub="A monthly limit per category, shown as your pace.">Budgets</PageTitle>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_320px]">
       <Section title="This month">
         {rows.length ? (
           <div className="space-y-5">
@@ -37,17 +41,14 @@ async function Budgets() {
                 </div>
                 <form action={deleteBudget}>
                   <input type="hidden" name="category" value={b.category} />
-                  <SubmitButton className="btn text-xs">Remove</SubmitButton>
+                  <SubmitButton className="btn press text-xs">Remove</SubmitButton>
                 </form>
               </div>
             ))}
           </div>
         ) : (
-          <Empty>No budgets yet. Start with one category you want to keep an eye on.</Empty>
+          <Empty>No budgets yet.</Empty>
         )}
-        <p className="mt-4 text-xs text-ink-2">
-          pitwall shows your pace instead of &quot;money left&quot; on purpose: an exact remaining amount tends to get spent. Unspent budget isn&apos;t lost.
-        </p>
       </Section>
 
       <Section title="Set a monthly budget">
@@ -66,6 +67,7 @@ async function Budgets() {
           </SubmitButton>
         </form>
       </Section>
+      </div>
     </div>
   );
 }

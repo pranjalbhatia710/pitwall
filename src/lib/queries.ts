@@ -2,8 +2,9 @@ import "server-only";
 import { asc, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import type { Account, Budget, SetAside, SubscriptionOverride, Trip, TripCost, Txn } from "./types";
+import type { Aim } from "./analytics/accountability";
 
-const { transactions, accounts, plaidItems, budgets, trips, subscriptionOverrides, setAsides, tripCosts } = schema;
+const { transactions, accounts, plaidItems, budgets, trips, subscriptionOverrides, setAsides, tripCosts, weeklyAims } = schema;
 
 export async function getTxns(sinceDate: string): Promise<Txn[]> {
   const rows = await getDb()
@@ -28,6 +29,7 @@ export async function getTxns(sinceDate: string): Promise<Txn[]> {
     excluded: r.excluded,
     tripId: r.tripId,
     logoUrl: r.logoUrl,
+    note: r.note,
   }));
 }
 
@@ -88,4 +90,14 @@ export async function getSetAsides(): Promise<SetAside[]> {
 export async function getTripCosts(tripId: number): Promise<TripCost[]> {
   const rows = await getDb().select().from(tripCosts).where(eq(tripCosts.tripId, tripId)).orderBy(asc(tripCosts.date));
   return rows.map((r) => ({ id: r.id, tripId: r.tripId, name: r.name, amount: r.amount, date: r.date }));
+}
+
+export async function getAllTripCosts(): Promise<TripCost[]> {
+  const rows = await getDb().select().from(tripCosts).orderBy(asc(tripCosts.date));
+  return rows.map((r) => ({ id: r.id, tripId: r.tripId, name: r.name, amount: r.amount, date: r.date }));
+}
+
+export async function getWeeklyAims(since: string): Promise<Aim[]> {
+  const rows = await getDb().select().from(weeklyAims).where(gte(weeklyAims.weekStart, since)).orderBy(asc(weeklyAims.weekStart));
+  return rows.map((r) => ({ weekStart: r.weekStart, category: r.category, amount: r.amount, planIf: r.planIf, planThen: r.planThen }));
 }

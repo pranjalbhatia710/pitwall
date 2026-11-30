@@ -18,7 +18,7 @@ export type TripSummary = {
   categories: { category: string; total: number; count: number }[];
   txns: Txn[];
   before: { start: string; end: string; total: number; perDay: number };
-  after: { start: string; end: string; total: number; perDay: number; complete: boolean };
+  after: { start: string; end: string; total: number; perDay: number; days: number; complete: boolean };
   /** Travel-looking charges in the month before the trip that are not tagged yet. */
   suggestions: Txn[];
 };
@@ -81,6 +81,7 @@ export function tripSummary(trip: Trip, txns: Txn[], today: string, costs: TripC
       end: aEnd,
       total: afterTotal,
       perDay: afterDays ? round2(afterTotal / afterDays) : 0,
+      days: afterDays,
       complete: aEnd === aEndFull,
     },
     suggestions,

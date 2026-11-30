@@ -92,7 +92,14 @@ export async function syncItem(itemId: string): Promise<SyncResult> {
   const db = getDb();
   const [item] = await db.select().from(plaidItems).where(eq(plaidItems.itemId, itemId));
   if (!item) throw new Error(`Unknown item ${itemId}`);
-  const accessToken = decrypt(item.accessTokenEnc);
+  let accessToken: string;
+  try {
+    accessToken = decrypt(item.accessTokenEnc);
+  } catch {
+    // One unreadable token (e.g. after a key change) must not stop the other banks from syncing.
+    await db.update(plaidItems).set({ status: "error", error: "Can't read this bank's saved key. Reconnect it." }).where(eq(plaidItems.itemId, itemId));
+    return { itemId, added: 0, modified: 0, removed: 0, error: "unreadable token" };
+  }
 
   const startCursor = item.cursor ?? undefined;
   let attempt = 0;
@@ -117,6 +124,18 @@ export async function syncItem(itemId: string): Promise<SyncResult> {
       const acc = await plaid().accountsGet({ access_token: accessToken });
       await upsertAccounts(itemId, acc.data.accounts.length ? acc.data.accounts : accountList);
       await upsertTxns(itemId, [...added, ...modified]);
+      // When a pending charge posts, Plaid gives it a new id. Carry your edits (category, note, trip, hidden) over.
+      for (const t of added) {
+        if (!t.pending_transaction_id) continue;
+        await db.execute(sql`
+          update transactions as n set
+            category_override = coalesce(n.category_override, o.category_override),
+            note = coalesce(n.note, o.note),
+            trip_id = coalesce(n.trip_id, o.trip_id),
+            excluded = n.excluded or o.excluded
+          from transactions as o
+          where n.transaction_id = ${t.transaction_id} and o.transaction_id = ${t.pending_transaction_id}`);
+      }
       const removedIds = removed.map((r) => r.transaction_id).filter(Boolean) as string[];
       if (removedIds.length) await db.delete(transactions).where(inArray(transactions.transactionId, removedIds));
       await db
@@ -164,7 +183,9 @@ export async function connectItem(publicToken: string, institution?: { id?: stri
       .onConflictDoUpdate({ target: plaidItems.itemId, set: { accessTokenEnc: enc, status: "ok", error: null } });
   } catch (e) {
     // Don't leave an orphaned connection at Plaid if we couldn't save it.
-    await plaid().itemRemove({ access_token }).catch(() => {});
+    await plaid()
+      .itemRemove({ access_token })
+      .catch((err) => console.error("[pitwall] cleanup itemRemove failed:", plaidErrorInfo(err).code));
     throw e;
   }
   return syncItem(item_id);
@@ -177,8 +198,12 @@ export async function removeItem(itemId: string) {
   try {
     await plaid().itemRemove({ access_token: decrypt(item.accessTokenEnc) });
   } catch (e) {
-    // Still delete locally; report but don't block.
-    console.warn("itemRemove failed:", plaidErrorInfo(e).code);
+    const code = plaidErrorInfo(e).code;
+    // Only forget the bank here if Plaid already has. Otherwise the connection would stay live at Plaid with no way to remove it.
+    if (code !== "ITEM_NOT_FOUND" && code !== "INVALID_ACCESS_TOKEN") {
+      await db.update(plaidItems).set({ status: "error", error: `Couldn't disconnect at Plaid (${code}). Nothing was deleted; try again.` }).where(eq(plaidItems.itemId, itemId));
+      return;
+    }
   }
   await db.delete(plaidItems).where(eq(plaidItems.itemId, itemId));
 }

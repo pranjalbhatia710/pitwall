@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { hasSession } from "@/lib/auth";
+import { hasSession, sameOrigin } from "@/lib/auth";
 import { z } from "zod";
 import { connectItem } from "@/lib/sync";
 import { plaidErrorInfo } from "@/lib/plaid";
@@ -11,6 +11,7 @@ const Body = z.object({
 
 export async function POST(request: NextRequest) {
   if (!(await hasSession())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!sameOrigin(request)) return NextResponse.json({ error: "bad origin" }, { status: 403 });
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "bad request" }, { status: 400 });
   try {

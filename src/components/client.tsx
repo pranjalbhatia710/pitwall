@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
 import { usePlaidLink, type PlaidLinkOnSuccessMetadata } from "react-plaid-link";
-import { sendTestDigest } from "@/app/actions";
+import { saveWeeklyAim, sendTestDigest } from "@/app/actions";
 
 const TOKEN_KEY = "pitwall_link_token";
 
@@ -133,5 +133,54 @@ export function TestDigestButton() {
       </button>
       {msg ? <span className="text-xs text-ink-2">{msg}</span> : null}
     </div>
+  );
+}
+
+const IF_PRESETS = ["I'm about to order food", "I open Amazon", "it's after midnight", "I'm out with friends"];
+const THEN_PRESETS = ["I'll cook what's here first", "I'll leave it in the cart until tomorrow", "I'll wait 10 minutes", "I'll pick a number before I go"];
+
+/** Set this week's aim: one limit, plus an optional if-then plan. */
+export function AimForm({
+  suggestions,
+  defaults,
+  open = false,
+  label: buttonLabel = "Set an aim",
+}: {
+  suggestions: { category: string | null; label: string; amount: number }[];
+  defaults?: { category: string | null; amount: number; planIf: string | null; planThen: string | null };
+  open?: boolean;
+  label?: string;
+}) {
+  const [cat, setCat] = useState<string>(defaults?.category ?? suggestions[0]?.category ?? "");
+  const usual = suggestions.find((s) => (s.category ?? "") === cat)?.amount ?? 0;
+  return (
+    <details open={open} className="group">
+      <summary className="btn press list-none text-xs">{buttonLabel}</summary>
+      <form action={saveWeeklyAim} className="mt-3 space-y-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span>This week I&apos;ll keep</span>
+          <select className="input" name="category" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="What">
+            {suggestions.map((s) => (
+              <option key={s.category ?? "all"} value={s.category ?? ""}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <span>under</span>
+          <input className="input w-24" name="amount" type="number" min="1" max="100000" step="1" required defaultValue={defaults?.amount ?? (usual || undefined)} placeholder="60" aria-label="Amount" />
+        </div>
+        {usual ? <p className="text-xs text-ink-2">Your usual week: ${usual}</p> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <span>If</span>
+          <input className="input min-w-0 flex-1" name="planIf" list="aim-if" maxLength={80} defaultValue={defaults?.planIf ?? ""} placeholder="I'm about to order food" />
+          <span>then</span>
+          <input className="input min-w-0 flex-1" name="planThen" list="aim-then" maxLength={80} defaultValue={defaults?.planThen ?? ""} placeholder="I'll cook what's here first" />
+        </div>
+        <datalist id="aim-if">{IF_PRESETS.map((p) => <option key={p} value={p} />)}</datalist>
+        <datalist id="aim-then">{THEN_PRESETS.map((p) => <option key={p} value={p} />)}</datalist>
+        <p className="text-xs text-ink-2">Optional. One plan beats ten rules.</p>
+        <SubmitButton pendingText="Saving…">Save</SubmitButton>
+      </form>
+    </details>
   );
 }

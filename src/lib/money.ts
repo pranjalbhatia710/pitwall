@@ -41,7 +41,6 @@ export const SPENDING_CATEGORIES = [
 ];
 
 /** Money moving between your own accounts, card payments, and paychecks are not "spending". */
-const NOT_SPENDING = new Set(["TRANSFER_IN", "TRANSFER_OUT", "LOAN_PAYMENTS", "INCOME"]);
 
 const P2P_RE = /\b(venmo|zelle|cash ?app|paypal \*?[a-z]+ ?[a-z]*|apple cash)\b/i;
 const OWN_TRANSFER_RE = /\b(cash ?out|cashout|instant transfer|standard transfer|transfer to|transfer from|withdrawal)\b/i;
@@ -75,12 +74,30 @@ export function isRentOrTuition(t: Pick<Txn, "name" | "merchant" | "categoryDeta
   return FIXED_DETAILED.has(t.categoryDetailed ?? "") || TUITION_RE.test(`${t.merchant ?? ""} ${t.name}`);
 }
 
-/** Does this transaction count toward spending totals? Refunds (negative) count and reduce the total. */
-export function countsAsSpending(t: Txn): boolean {
-  if (t.excluded || t.internal) return false;
-  if (isRentOrTuition(t)) return false;
-  return !NOT_SPENDING.has(effectiveCategory(t));
+/**
+ * Why a charge isn't counted as spent, in the words the app uses everywhere. null means it counts.
+ * Refunds (negative amounts) count and reduce the total.
+ */
+export function whyNotCounted(t: Txn): string | null {
+  if (t.excluded) return "you hid it";
+  if (t.internal) return "your own transfer";
+  if (isRentOrTuition(t)) {
+    const isTuition = t.categoryDetailed === "GENERAL_SERVICES_EDUCATION" || /\b(tuition|bursar)\b/i.test(`${t.merchant ?? ""} ${t.name}`);
+    return isTuition ? "tuition" : "rent";
+  }
+  const c = effectiveCategory(t);
+  if (c === "TRANSFER_IN" || c === "TRANSFER_OUT") return "your own transfer";
+  if (c === "LOAN_PAYMENTS") return /rent|apartment|apts|management|property/i.test(`${t.merchant ?? ""} ${t.name}`) ? "rent" : "card or loan payment";
+  if (c === "INCOME") return t.amount < 0 ? "money in" : "income";
+  return null;
 }
+
+export function countsAsSpending(t: Txn): boolean {
+  return whyNotCounted(t) === null;
+}
+
+/** The one sentence that says what "spent" leaves out. Same words on every page and in the email. */
+export const NOT_COUNTED_LINE = "Not counted: rent, tuition, moves between your accounts.";
 
 export function spend(txns: Txn[]): number {
   return round2(txns.filter(countsAsSpending).reduce((s, t) => s + t.amount, 0));

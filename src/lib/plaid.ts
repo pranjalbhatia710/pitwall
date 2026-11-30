@@ -1,4 +1,5 @@
 import "server-only";
+import { SafeError, safeMessage } from "./errors";
 import { Configuration, CountryCode, PlaidApi, PlaidEnvironments, Products } from "plaid/legacy";
 
 let client: PlaidApi | null = null;
@@ -13,10 +14,10 @@ export function plaid(): PlaidApi {
   const env = (clean(process.env.PLAID_ENV) || "sandbox") as keyof typeof PlaidEnvironments;
   const clientId = clean(process.env.PLAID_CLIENT_ID);
   const secret = clean(process.env.PLAID_SECRET);
-  if (!clientId || !secret) throw new Error("PLAID_CLIENT_ID and PLAID_SECRET must be set.");
-  if (!/^[a-f0-9]{24}$/i.test(clientId)) throw new Error("PLAID_CLIENT_ID doesn't look like a Plaid Client ID (24 letters/numbers). Re-paste it in Vercel.");
-  if (!/^[a-f0-9]{30}$/i.test(secret)) throw new Error("PLAID_SECRET doesn't look like a Plaid secret (30 letters/numbers). Re-paste it in Vercel.");
-  if (!(env in PlaidEnvironments)) throw new Error(`PLAID_ENV must be sandbox or production, not "${env}".`);
+  if (!clientId || !secret) throw new SafeError("PLAID_CLIENT_ID and PLAID_SECRET must be set.");
+  if (!/^[a-f0-9]{24}$/i.test(clientId)) throw new SafeError("PLAID_CLIENT_ID doesn't look like a Plaid Client ID (24 letters/numbers). Re-paste it in Vercel.");
+  if (!/^[a-f0-9]{30}$/i.test(secret)) throw new SafeError("PLAID_SECRET doesn't look like a Plaid secret (30 letters/numbers). Re-paste it in Vercel.");
+  if (!(env in PlaidEnvironments)) throw new SafeError(`PLAID_ENV must be sandbox or production, not "${env}".`);
   client = new PlaidApi(
     new Configuration({
       basePath: PlaidEnvironments[env],
@@ -45,5 +46,7 @@ export async function createLinkToken(accessToken?: string) {
 export function plaidErrorInfo(e: unknown): { code: string; message: string } {
   const data = (e as { response?: { data?: { error_code?: string; error_message?: string } } })?.response?.data;
   if (data?.error_code) return { code: data.error_code, message: data.error_message ?? data.error_code };
-  return { code: "UNKNOWN", message: e instanceof Error ? e.message : String(e) };
+  // Anything else (a database error, say) can carry query params: log only its kind, show a generic line.
+  if (!(e instanceof SafeError)) console.error("[pitwall] error:", e instanceof Error ? e.name : typeof e);
+  return { code: "INTERNAL", message: safeMessage(e) };
 }

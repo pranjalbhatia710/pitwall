@@ -1,12 +1,13 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { getTrips } from "@/lib/queries";
+import { requirePageSession } from "@/lib/auth";
+import { getAllTripCosts, getTrips } from "@/lib/queries";
 import { loadOverview } from "@/lib/overview";
 import { detectTrips, tripSummary } from "@/lib/analytics/trips";
-import { prettyDate } from "@/lib/dates";
+import { dateRange } from "@/lib/dates";
 import { usd } from "@/lib/money";
-import { Empty, Section } from "@/components/charts";
+import { Empty, PageTitle, Section } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
 import { createTrip } from "../actions";
 
@@ -22,60 +23,62 @@ export default function Page({ searchParams }: { searchParams: SP }) {
 
 async function Trips({ searchParams }: { searchParams: SP }) {
   await connection();
-  const sp = await searchParams;
-  const [{ today, txns }, trips] = await Promise.all([loadOverview(), getTrips()]);
-  const summaries = trips.map((t) => tripSummary(t, txns, today));
+  await requirePageSession();
+  const raw = await searchParams;
+  const one = (v: unknown) => (typeof v === "string" ? v.slice(0, 60) : undefined);
+  const sp = { start: one(raw.start), end: one(raw.end), name: one(raw.name) };
+  const [{ today, txns }, trips, costs] = await Promise.all([loadOverview(), getTrips(), getAllTripCosts()]);
+  const summaries = trips.map((t) => tripSummary(t, txns, today, costs.filter((c) => c.tripId === t.id)));
   const covered = (d: string) => trips.some((t) => d >= t.startDate && d <= t.endDate);
   const detected = detectTrips(txns, process.env.HOME_REGION || "IN").filter((d) => !covered(d.startDate));
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1fr_320px]">
-      <div className="space-y-4">
-        <Section title="Your trips">
-          {summaries.length ? (
-            <ul className="divide-y divide-[var(--hair)]">
-              {summaries.map((s) => (
-                <li key={s.trip.id}>
-                  <Link href={`/trips/${s.trip.id}`} className="flex items-center justify-between py-2.5 text-sm hover:opacity-80">
-                    <span>
-                      <span className="font-medium">{s.trip.name}</span>{" "}
-                      <span className="text-ink-2">
-                        · {prettyDate(s.trip.startDate)}–{prettyDate(s.trip.endDate)} · {s.days} days
-                      </span>
-                    </span>
-                    <span className="num">
-                      {usd(s.total)} <span className="text-ink-2">· {usd(s.perDay)}/day</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty>No trips yet. Add one to see what it really cost and how your spending changed before and after.</Empty>
-          )}
-        </Section>
+    <div className="space-y-5">
+      <PageTitle sub="What each trip cost, and how you spent before and after.">Your trips</PageTitle>
 
-        {detected.length ? (
-          <Section title="Spending away from home (auto-detected)">
-            <ul className="space-y-2 text-sm">
-              {detected.slice(0, 6).map((d) => (
-                <li key={d.startDate} className="flex items-center justify-between gap-2">
+      <Section title="Saved">
+        {summaries.length ? (
+          <ul className="divide-y divide-[var(--hair)]">
+            {summaries.map((s) => (
+              <li key={s.trip.id}>
+                <Link href={`/trips/${s.trip.id}`} className="press flex items-center justify-between gap-3 py-3 text-sm">
                   <span>
-                    {d.regions.join(", ")} · {prettyDate(d.startDate)}–{prettyDate(d.endDate)} · {d.count} charges · <span className="num">{usd(d.total)}</span>
+                    <span className="font-semibold">{s.trip.name}</span>{" "}
+                    <span className="text-ink-2">
+                      · {dateRange(s.trip.startDate, s.trip.endDate)} · {s.days} days
+                    </span>
                   </span>
-                  <Link className="btn text-xs" href={`/trips?start=${d.startDate}&end=${d.endDate}&name=${encodeURIComponent(`${d.regions.join(" ")} trip`)}`}>
-                    Use these dates
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Section>
-        ) : null}
-      </div>
+                  <span className="num font-semibold">{usd(s.total, { cents: false })}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty>No trips yet.</Empty>
+        )}
+      </Section>
 
-      <Section title="Add a trip">
-        <form action={createTrip} className="space-y-2">
-          <input className="input w-full" name="name" placeholder="Florida trip" defaultValue={sp.name} required />
+      {detected.length ? (
+        <Section title="Looks like a trip">
+          <ul className="space-y-2.5 text-sm">
+            {detected.slice(0, 6).map((d) => (
+              <li key={d.startDate} className="flex items-center justify-between gap-2">
+                <span>
+                  {d.regions.join(", ")} · {dateRange(d.startDate, d.endDate)}
+                </span>
+                <Link className="btn press text-xs" href={`/trips?start=${d.startDate}&end=${d.endDate}&name=${encodeURIComponent(d.regions[0] ?? "Trip")}#add`}>
+                  Save trip
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      <details id="add" className="card p-5" open={Boolean(sp.start) || summaries.length === 0}>
+        <summary className="press display cursor-pointer text-lg font-semibold">Add a trip</summary>
+        <form action={createTrip} className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+          <input className="input w-full" name="name" placeholder="Florida" defaultValue={sp.name} required maxLength={60} />
           <label className="block text-xs text-ink-2">
             First day
             <input className="input mt-1 w-full" type="date" name="startDate" defaultValue={sp.start} required />
@@ -84,12 +87,12 @@ async function Trips({ searchParams }: { searchParams: SP }) {
             Last day
             <input className="input mt-1 w-full" type="date" name="endDate" defaultValue={sp.end} required />
           </label>
-          <SubmitButton className="btn btn-primary w-full justify-center" pendingText="Saving…">
+          <SubmitButton className="btn btn-primary press justify-center" pendingText="Saving…">
             Save trip
           </SubmitButton>
-          <p className="text-xs text-ink-2">Everything dated inside the trip counts automatically. Flights and hotels booked earlier can be added from the trip page.</p>
         </form>
-      </Section>
+        <p className="mt-2 text-xs text-ink-2">Charges inside the dates count automatically.</p>
+      </details>
     </div>
   );
 }
