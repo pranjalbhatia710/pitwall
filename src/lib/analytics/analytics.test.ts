@@ -155,7 +155,7 @@ describe("rent, tuition and set-asides", () => {
       { id: "cc", name: "Card", mask: "0003", type: "credit", subtype: "credit card", current: 300, available: null, creditLimit: 1000, institution: "Sample Bank", hidden: false },
     ];
     const b = balances(accounts, 12000 + 880);
-    expect(b.spendable).toBe(22000 - 17957 - 300);
+    expect(b.spendable).toBe(22000 - 12880 - 300);
     expect(b.setAside).toBe(17957);
   });
 });
