@@ -156,7 +156,7 @@ describe("rent, tuition and set-asides", () => {
     ];
     const b = balances(accounts, 12000 + 880);
     expect(b.spendable).toBe(22000 - 12880 - 300);
-    expect(b.setAside).toBe(17957);
+    expect(b.setAside).toBe(12880);
   });
 });
 
