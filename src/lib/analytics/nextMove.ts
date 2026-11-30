@@ -27,6 +27,11 @@ export function weeklyIncome(txns: Txn[], today: string) {
   return Math.round(total / 8 / 5) * 5;
 }
 
+/** Banks often name accounts in capitals ("CHASE SAVINGS"); say it like a person would. */
+function nice(name: string) {
+  return name === name.toUpperCase() ? name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : name;
+}
+
 export function nextMove(x: {
   txns: Txn[];
   today: string;
@@ -49,7 +54,7 @@ export function nextMove(x: {
     if (step >= 50 && m.from) {
       const done = step >= x.goal - x.putAway - 49;
       return {
-        text: `Move ${usd(step, { cents: false })} from ${m.from.name} to ${m.to ? m.to.name : "a high-yield savings account"}.`,
+        text: `Move ${usd(step, { cents: false })} from ${nice(m.from.name)} to ${m.to ? nice(m.to.name) : "a high-yield savings account"}.`,
         why: `${done ? `That hits your ${usd(x.goal, { cents: false })} goal` : `That's ${usd(x.putAway + step, { cents: false })} of your ${usd(x.goal, { cents: false })} goal`}, and still leaves rent, tuition and a month of spending (${usd(m.buffer, { cents: false })}) where they are.`,
         href: "/accounts",
         cta: "See goal",
