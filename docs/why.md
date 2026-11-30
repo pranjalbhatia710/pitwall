@@ -27,3 +27,14 @@ Each design choice maps to research on why people lose track of money. Evidence 
 ## What works best, and isn't an app feature
 
 Automation and commitment have the strongest evidence of anything here: moving money to savings or investments automatically on payday ([Thaler & Benartzi, 2004](https://econpapers.repec.org/RePEc:ucp:jpolec:v:112:y:2004:i:s1:p:s164-s187); [Ashraf et al., 2006](https://isps.yale.edu/research/publications/isps06-009)). Set that up at your bank; pitwall shows whether it's working.
+
+## The Spending page, after looking at the best banking apps (Nov 2026)
+
+| What works elsewhere | Where | What pitwall does |
+|---|---|---|
+| Income side by side with spending | Chase Spending Summary | "Came in / Went out" under the chart, in one sentence |
+| This month as a running line against last month | Copilot | The pace chart: one glance says ahead or behind |
+| A short review queue for new charges | Copilot "To review" | "To review": one tap per new charge, never a backlog |
+| Every charge visible again (card and phone payments hurt less) | Monzo instant notifications | The review queue and the daily email bring each charge back into view |
+| Yearly cost of a habit | Monzo | "Worth knowing": habit priced per year |
+| What makes people quit: upkeep, piles of uncategorized charges, guilt | YNAB / Spendalyst reviews | No required categorizing, three insights at most, neutral tone |

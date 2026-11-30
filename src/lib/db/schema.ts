@@ -82,6 +82,8 @@ export const transactions = pgTable(
     categoryOverride: text("category_override"),
     /** Your own words for a charge, e.g. "Flight to Denver (paid Sam back)". Never touched by sync. */
     note: text("note"),
+    /** You've looked at this charge (the "To review" queue). */
+    reviewed: boolean("reviewed").notNull().default(false),
     excluded: boolean("excluded").notNull().default(false),
     tripId: integer("trip_id").references(() => trips.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

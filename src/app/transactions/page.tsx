@@ -8,7 +8,8 @@ import { addDays, inRange, prettyDate, todayIn } from "@/lib/dates";
 import { CATEGORY_LABELS, countsAsSpending, displayName, effectiveCategory, label, round2, usd } from "@/lib/money";
 import { buildReport, periodRange, type PeriodKey } from "@/lib/analytics/report";
 import type { Txn } from "@/lib/types";
-import { Avatar, CategoryBars, ChargeLine, Empty, NotCounted, PageTitle, Section } from "@/components/charts";
+import { Avatar, CategoryBars, ChargeLine, Empty, NotCounted, PageTitle, PaceChart, Section } from "@/components/charts";
+import { ReviewQueue } from "@/components/ReviewQueue";
 import { SubmitButton } from "@/components/client";
 import { ThisWeek } from "@/components/ThisWeek";
 import { tagToTrip, updateTransaction } from "../actions";
@@ -73,8 +74,30 @@ async function Spending({ searchParams }: { searchParams: SP }) {
   };
   const diff = r.total - r.prevTotal;
 
+  // Running totals, day by day, for this period and the one before (same day index).
+  const cumulative = (from: string, to: string, stop: string) => {
+    const out: number[] = [];
+    let sum = 0;
+    for (let d = from; d <= to && d <= stop; d = addDays(d, 1)) {
+      sum += all.filter((t) => t.date === d && countsAsSpending(t)).reduce((a, t) => a + t.amount, 0);
+      out.push(Math.max(0, round2(sum)));
+    }
+    return out;
+  };
+  const nowLine = cumulative(range.start, range.end, today);
+  const beforeLine = cumulative(range.prevStart, range.prevEnd, range.prevEnd);
+  const cameIn = -all
+    .filter((t) => !t.internal && !t.excluded && effectiveCategory(t) === "INCOME" && t.amount < 0 && inRange(t.date, range.start, range.end))
+    .reduce((a, t) => a + t.amount, 0);
+  const review = all
+    .filter((t) => !t.reviewed && !t.internal && t.amount !== 0 && t.date >= addDays(today, -14))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const periodName = key === "month" ? "This month" : key === "last" ? "Last month" : "Last 90 days";
+  const beforeName = key === "month" ? "Last month" : key === "last" ? "Month before" : "90 days before";
+  const filtered = Boolean(sp.cat || q);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageTitle
         sub={
           r.prevTotal > 0
@@ -86,92 +109,119 @@ async function Spending({ searchParams }: { searchParams: SP }) {
       >
         You spent {usd(r.total, { cents: false })} {range.label}.
       </PageTitle>
-      <NotCounted />
 
-      <nav className="flex gap-2" aria-label="Period">
+      <nav className="segmented" aria-label="Period">
         {PERIODS.map((p) => (
-          <Link key={p.key} href={href({ p: p.key, cat: null })} aria-current={p.key === key ? "page" : undefined} className={`btn press text-xs ${p.key === key ? "btn-primary" : ""}`}>
+          <Link key={p.key} href={href({ p: p.key, cat: null })} aria-current={p.key === key ? "page" : undefined}>
             {p.label}
           </Link>
         ))}
       </nav>
 
-      {key === "month" && !sp.cat && !q ? (
+      {!filtered ? <ReviewQueue txns={review} /> : null}
+
+      {!filtered ? (
+        <Section title={`${periodName} vs ${beforeName.toLowerCase()}`}>
+          <PaceChart now={nowLine} before={beforeLine} nowLabel={periodName} beforeLabel={beforeName} />
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t-2 border-dashed border-[var(--hair)] pt-3 text-sm">
+            <div>
+              <div className="text-ink-2">Came in</div>
+              <div className="display num text-xl font-semibold">{usd(cameIn, { cents: false })}</div>
+            </div>
+            <div>
+              <div className="text-ink-2">Went out</div>
+              <div className="display num text-xl font-semibold">{usd(r.total, { cents: false })}</div>
+            </div>
+          </div>
+          <p className="mt-2 text-sm">
+            {cameIn <= 0
+              ? "No paychecks in yet this period."
+              : r.total > cameIn
+                ? `${usd(r.total - cameIn, { cents: false })} more went out than came in.`
+                : `You kept ${usd(cameIn - r.total, { cents: false })} of what came in.`}
+          </p>
+          <NotCounted />
+        </Section>
+      ) : null}
+
+      {key === "month" && !filtered ? (
         <Suspense fallback={null}>
           <ThisWeek />
         </Suspense>
       ) : null}
 
-      {r.insights.length ? (
-        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {r.insights.map((i) => {
-            const link = i.href ? (i.href.cat ? href({ cat: i.href.cat }) : href({ cat: null, q: i.href.q })) + "#list" : null;
-            const body = (
-              <>
-                <div className="display num text-2xl font-semibold leading-tight">{i.stat}</div>
-                <p className="mt-1 text-sm text-ink-2">{i.text}</p>
-                {link ? <span className="mt-1 inline-block py-2 text-xs font-bold underline">See charges</span> : null}
-              </>
-            );
-            const cls = "card block p-4";
-            return link ? (
-              <Link key={i.text} href={link} className={`${cls} press`}>
-                {body}
-              </Link>
-            ) : (
-              <div key={i.text} className={cls}>
-                {body}
-              </div>
-            );
-          })}
-        </section>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-[1.4fr_1fr]">
-        <Section
-          title="By category"
-          action={
-            sp.cat ? (
-              <Link href={href({ cat: null })} className="btn press text-xs">
-                Show all
-              </Link>
-            ) : (
-              <Link href="/budgets" className="btn press text-xs">
-                Budgets
-              </Link>
-            )
-          }
-        >
-          {r.categories.length ? (
-            <CategoryBars rows={r.categories} total={r.total} hrefFor={(c) => href({ cat: c }) + "#list"} selected={sp.cat} />
+      <Section
+        title="Where it went"
+        action={
+          sp.cat ? (
+            <Link href={href({ cat: null })} className="btn press text-xs">
+              Show all
+            </Link>
           ) : (
-            <Empty>No charges yet.</Empty>
-          )}
-          <p className="mt-4 text-xs text-ink-2">Chips compare with {range.prevLabel}.</p>
-        </Section>
-
-        <Section title="Top places">
-          {r.merchants.length ? (
-            <ol className="space-y-2.5 text-sm">
-              {r.merchants.map((m) => {
-                const logo = list.find((t) => displayName(t) === m.name)?.logoUrl;
-                return (
-                  <li key={m.name}>
-                    <Link href={href({ cat: null, q: m.name }) + "#list"} className="press flex items-center gap-3">
-                      <Avatar name={m.name} src={logo} />
-                      <span className="min-w-0 flex-1 truncate font-semibold">{m.name}</span>
-                      <span className="text-xs text-ink-2">×{m.count}</span>
-                      <span className="num w-20 text-right">{usd(m.total, { cents: false })}</span>
-                    </Link>
-                  </li>
-                );
-              })}
+            <Link href="/budgets" className="btn press text-xs">
+              Budgets
+            </Link>
+          )
+        }
+      >
+        {r.categories.length ? (
+          <CategoryBars rows={r.categories.slice(0, sp.cat ? 20 : 6)} total={r.total} hrefFor={(c) => href({ cat: c }) + "#list"} selected={sp.cat} />
+        ) : (
+          <Empty>No charges yet.</Empty>
+        )}
+        {r.merchants.length ? (
+          <div className="mt-5 border-t-2 border-dashed border-[var(--hair)] pt-3">
+            <div className="mb-2 text-sm text-ink-2">Most often</div>
+            <ol className="space-y-2 text-sm">
+              {r.merchants
+                .slice()
+                .sort((a, b) => b.count - a.count || b.total - a.total)
+                .slice(0, 3)
+                .map((m) => {
+                  const logo = list.find((t) => displayName(t) === m.name)?.logoUrl;
+                  return (
+                    <li key={m.name}>
+                      <Link href={href({ cat: null, q: m.name }) + "#list"} className="press flex min-h-11 items-center gap-3">
+                        <Avatar name={m.name} src={logo} />
+                        <span className="min-w-0 flex-1 truncate font-semibold">{m.name}</span>
+                        <span className="text-xs text-ink-2">{m.count}×</span>
+                        <span className="num w-16 text-right">{usd(m.total, { cents: false })}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
             </ol>
-          ) : (
-            <Empty>No charges yet.</Empty>
-          )}
+          </div>
+        ) : null}
+        <p className="mt-4 text-xs text-ink-2">Chips compare with {range.prevLabel}. Tap a row to see its charges.</p>
+      </Section>
+
+      {r.insights.length && !filtered ? (
+        <Section title="Worth knowing">
+          <ul className="space-y-3">
+            {r.insights.map((i) => {
+              const link = i.href ? (i.href.cat ? href({ cat: i.href.cat }) : href({ cat: null, q: i.href.q })) + "#list" : null;
+              const body = (
+                <>
+                  <span className="display num shrink-0 text-lg font-semibold">{i.stat}</span>
+                  <span className="text-sm text-ink-2">{i.text}</span>
+                </>
+              );
+              return (
+                <li key={i.text}>
+                  {link ? (
+                    <Link href={link} className="press flex flex-wrap items-baseline gap-x-2">
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className="flex flex-wrap items-baseline gap-x-2">{body}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         </Section>
-      </div>
+      ) : null}
 
       <div id="list" className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <h2 className="display text-2xl font-semibold">

@@ -132,7 +132,8 @@ export async function syncItem(itemId: string): Promise<SyncResult> {
             category_override = coalesce(n.category_override, o.category_override),
             note = coalesce(n.note, o.note),
             trip_id = coalesce(n.trip_id, o.trip_id),
-            excluded = n.excluded or o.excluded
+            excluded = n.excluded or o.excluded,
+            reviewed = n.reviewed or o.reviewed
           from transactions as o
           where n.transaction_id = ${t.transaction_id} and o.transaction_id = ${t.pending_transaction_id}`);
       }

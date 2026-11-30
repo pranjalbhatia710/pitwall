@@ -30,6 +30,7 @@ export async function getTxns(sinceDate: string): Promise<Txn[]> {
     tripId: r.tripId,
     logoUrl: r.logoUrl,
     note: r.note,
+    reviewed: r.reviewed,
   }));
 }
 

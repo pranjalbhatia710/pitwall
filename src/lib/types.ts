@@ -22,6 +22,7 @@ export type Txn = {
   logoUrl: string | null;
   /** Your own words for the charge (from you, or from reading your receipts). */
   note?: string | null;
+  reviewed?: boolean;
   /** Set by markInternalTransfers: money moving between your own accounts. */
   internal?: boolean;
   /** Set by markRefunds: a purchase that was later refunded in full (or that refund). */

@@ -270,3 +270,11 @@ export async function saveGoal(form: FormData) {
   }
   refresh();
 }
+
+/** Mark charges as looked at. */
+export async function reviewCharges(form: FormData) {
+  await requireSession();
+  const ids = form.getAll("txnId").map(String).filter((x) => x.length <= 100).slice(0, 200);
+  if (ids.length) await getDb().update(transactions).set({ reviewed: true }).where(inArray(transactions.transactionId, ids));
+  refresh();
+}

@@ -321,3 +321,37 @@ export function StatStrip({ items }: { items: { label: string; value: React.Reac
     </div>
   );
 }
+
+/**
+ * This period as a running total against the one before, day by day (the Copilot pattern):
+ * one glance says whether you're ahead or behind. One axis, two lines, labels at the ends.
+ */
+export function PaceChart({ now, before, nowLabel, beforeLabel }: { now: number[]; before: number[]; nowLabel: string; beforeLabel: string }) {
+  const W = 320;
+  const H = 120;
+  const n = Math.max(now.length, before.length, 2);
+  const max = Math.max(1, ...now, ...before);
+  const x = (i: number) => (i / (n - 1)) * (W - 8) + 4;
+  const y = (v: number) => H - 6 - (v / max) * (H - 18);
+  const path = (vs: number[]) => vs.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const last = now.length - 1;
+  const atSameDay = before[Math.min(last, before.length - 1)] ?? 0;
+  return (
+    <figure>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${nowLabel}: ${usd(now[last] ?? 0, { cents: false })}. ${beforeLabel} by the same day: ${usd(atSameDay, { cents: false })}.`}>
+        <line x1="4" x2={W - 4} y1={H - 6} y2={H - 6} stroke="var(--ink)" strokeWidth="2" />
+        {before.length > 1 ? <path d={path(before)} fill="none" stroke="var(--ink-2)" strokeWidth="2" strokeDasharray="4 4" strokeLinecap="round" opacity=".7" /> : null}
+        {now.length > 1 ? <path className="draw-in" d={path(now)} fill="none" stroke="var(--bar)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" pathLength={1} /> : null}
+        {last >= 0 ? <circle cx={x(last)} cy={y(now[last] ?? 0)} r="5" fill="var(--bar)" stroke="var(--ink)" strokeWidth="2" /> : null}
+      </svg>
+      <figcaption className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-2">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-[3px] w-4 rounded bg-bar" /> {nowLabel}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block w-4 border-t-2 border-dashed border-ink-2" /> {beforeLabel}
+        </span>
+      </figcaption>
+    </figure>
+  );
+}
