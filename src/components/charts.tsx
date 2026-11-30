@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { NOT_COUNTED_LINE, displayName, effectiveCategory, label, usd, whyNotCounted } from "@/lib/money";
 import type { Txn } from "@/lib/types";
-import type { AimStatus } from "@/lib/analytics/accountability";
+import type { Aim, WeekLine } from "@/lib/analytics/accountability";
 import { prettyDate } from "@/lib/dates";
 
 /** Horizontal bars, one hue (magnitude). Names and values in ink; the bar carries the size. */
@@ -57,8 +57,8 @@ export function CategoryBars({
       </ul>
       {back >= 1 ? (
         <div className="mt-4 flex items-baseline justify-between border-t-2 border-dashed border-[var(--hair)] pt-3 text-sm">
-          <span className="text-ink-2">Paid back to you</span>
-          <span className="num text-good-text">−{usd(back, { cents: false })}</span>
+          <span className="text-ink-2">Friends paid you back</span>
+          <span className="num text-good-text">{usd(back, { cents: false })}</span>
         </div>
       ) : null}
     </div>
@@ -94,37 +94,6 @@ export function DailyBars({ days, usual }: { days: { date: string; total: number
           </span>
         ) : null}
         <span>today</span>
-      </div>
-    </div>
-  );
-}
-
-const STATE = {
-  ok: { color: "var(--good)", text: "On track", icon: "✓" },
-  warn: { color: "var(--warn)", text: "Getting close", icon: "!" },
-  over: { color: "var(--serious)", text: "Past the limit", icon: "↑" },
-} as const;
-
-export function BudgetMeter({ category, spent, limit, projected, state }: { category: string; spent: number; limit: number; projected: number; state: keyof typeof STATE }) {
-  const s = STATE[state];
-  const pct = Math.min(100, (spent / limit) * 100);
-  return (
-    <div title={`${label(category)}: ${usd(spent)} of ${usd(limit)}, on pace for ${usd(projected)}`}>
-      <div className="mb-1 flex items-baseline justify-between text-sm">
-        <span className="font-semibold">{label(category)}</span>
-        <span className="num">
-          {usd(spent)} <span className="text-ink-2">of {usd(limit)}</span>
-        </span>
-      </div>
-      <div className="track">
-        <div style={{ width: `${Math.max(3, pct)}%`, background: s.color }} />
-      </div>
-      <div className="mt-1 flex justify-between text-xs text-ink-2">
-        <span className="font-semibold">
-          <span aria-hidden className="mr-1">{s.icon}</span>
-          {s.text}
-        </span>
-        <span className="num">on pace for {usd(projected)}</span>
       </div>
     </div>
   );
@@ -180,9 +149,15 @@ export function DeltaChip({ now, before }: { now: number; before: number }) {
 }
 
 /** Every page opens the same way: one sentence that answers the page's question, then a quiet sub-line. */
-export function PageTitle({ children, sub }: { children: React.ReactNode; sub?: React.ReactNode }) {
+export function PageTitle({ children, sub, back }: { children: React.ReactNode; sub?: React.ReactNode; back?: { href: string; label: string } }) {
   return (
     <header className="mb-1">
+      {back ? (
+        <Link href={back.href} className="press -ml-1 mb-1 inline-flex min-h-11 items-center px-1 text-sm font-semibold text-ink-2 hover:text-ink">
+          <span aria-hidden className="mr-1">‹</span>
+          {back.label}
+        </Link>
+      ) : null}
       <h1 className="display text-3xl font-semibold leading-tight tracking-tight md:text-4xl">{children}</h1>
       {sub ? <p className="mt-1.5 text-sm text-ink-2">{sub}</p> : null}
     </header>
@@ -218,25 +193,6 @@ export function ChargeLine({ t }: { t: Txn }) {
   );
 }
 
-/** "Worth a look": at most four things that need you, the same list the morning email shows. */
-export function WorthALook({ items }: { items: { key: string; text: string; amount?: string; href: string }[] }) {
-  if (!items.length) return null;
-  return (
-    <Section title="Worth a look">
-      <ul className="divide-y divide-[var(--hair)]">
-        {items.map((i) => (
-          <li key={i.key}>
-            <Link href={i.href} className="press flex min-h-11 items-center justify-between gap-3 py-2.5 text-sm">
-              <span>{i.text}</span>
-              {i.amount ? <span className="num font-semibold">{i.amount}</span> : <span aria-hidden className="text-ink-2">›</span>}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
 /** Outlined placeholders at roughly the real heights, so nothing jumps when data lands. */
 export function HomeSkeleton() {
   return (
@@ -254,54 +210,51 @@ export function HomeSkeleton() {
 }
 
 /** This week's aim: progress against a limit you set, with a tick for how far through the week you are. No "money left". */
-export function AimCard({
-  status,
-  last,
-  showLast,
-  form,
-}: {
-  status: AimStatus | null;
-  last: AimStatus | null;
-  showLast: boolean;
-  form: React.ReactNode;
-}) {
-  const lastLine =
-    showLast && last
-      ? `Last week: ${usd(last.spent, { cents: false })} of ${usd(last.aim.amount, { cents: false })}.${last.spent <= last.aim.amount ? " Under your aim." : ""}`
-      : null;
-  if (!status) {
+/**
+ * The week line on Spending: what you've spent this Mon–Sun against your line.
+ * The line is what comes in each week, unless you set your own. Past it means savings paid for the rest.
+ */
+export function WeekCard({ week, aim, form }: { week: WeekLine; aim: Aim | null; form: React.ReactNode }) {
+  const $ = (n: number) => usd(n, { cents: false });
+  if (week.kind === "none") {
     return (
       <Section title="This week">
-        <p className="mb-3 text-sm text-ink-2">Pick one thing to aim for this week.</p>
-        {lastLine ? <p className="mb-3 text-xs text-ink-2">{lastLine}</p> : null}
-        {form}
+        <p className="text-sm">
+          {$(week.spent)} so far. Once a few paychecks come in, this shows a line to stay under.
+        </p>
+        <div className="mt-3">{form}</div>
       </Section>
     );
   }
-  const { aim, spent, pct, dayOfWeek, state } = status;
+  const pct = week.line > 0 ? Math.min(1, week.spent / week.line) : 1;
   const words =
-    state === "past" ? `Past your aim by ${usd(spent - aim.amount, { cents: false })}. New week starts Monday.` : state === "ahead" ? "Running a little ahead of pace." : "On pace.";
+    week.over > 0
+      ? `Past your line by ${$(week.over)}. That's from savings.`
+      : week.kind === "aim"
+        ? "Under your line."
+        : week.kind === "income"
+          ? `Under your line. About ${$(week.line)} comes in a week. That's your line unless you set your own.`
+          : `Under your line: about what a usual week costs.`;
   return (
     <Section title="This week">
       <div className="mb-1.5 flex items-baseline justify-between gap-2 text-sm">
-        <span className="font-semibold">{aim.category ? label(aim.category) : "Everything"}</span>
+        <span className="font-semibold">{week.kind === "aim" ? "Your own line" : week.kind === "income" ? "What comes in" : "A usual week"}</span>
         <span className="num">
-          <b>{usd(spent, { cents: false })}</b> of {usd(aim.amount, { cents: false })}
+          <b>{$(week.spent)}</b> of {$(week.line)}
         </span>
       </div>
       <div className="relative">
         <div className="track">
-          <div className="bg-bar grow-x" style={{ width: `${Math.max(spent > 0 ? 3 : 0, pct * 100)}%` }} />
+          <div className="bg-bar grow-x" style={{ width: `${Math.max(week.spent > 0 ? 3 : 0, pct * 100)}%` }} />
         </div>
-        <span aria-hidden className="absolute -top-1 -bottom-1 w-0.5 rounded bg-ink" style={{ left: `min(${(dayOfWeek / 7) * 100}%, calc(100% - 2px))` }} title="How far through the week" />
+        <span aria-hidden className="absolute -top-1 -bottom-1 w-0.5 rounded bg-ink" style={{ left: `min(${(week.day / 7) * 100}%, calc(100% - 2px))` }} title="How far through the week" />
       </div>
       <p className="mt-2 text-sm">{words}</p>
-      {aim.planIf && aim.planThen ? (
+      {aim?.planIf && aim.planThen ? (
         <p className="mt-1 text-sm text-ink-2">
-          If {aim.planIf}, then {aim.planThen}.
+          Your plan: if {aim.planIf}, then {aim.planThen}.
         </p>
       ) : null}
-      {lastLine ? <p className="mt-2 text-xs text-ink-2">{lastLine}</p> : null}
       <div className="mt-3">{form}</div>
     </Section>
   );

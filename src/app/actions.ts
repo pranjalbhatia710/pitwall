@@ -10,12 +10,12 @@ import { SESSION_COOKIE, SESSION_DAYS, createSessionValue, passwordMatches } fro
 import { removeItem, syncAll } from "@/lib/sync";
 import { makeDigest } from "@/lib/overview";
 import { sendDigestEmail } from "@/lib/email";
-import { CATEGORY_LABELS, SPENDING_CATEGORIES } from "@/lib/money";
+import { CATEGORY_LABELS } from "@/lib/money";
 const CATEGORY_KEYS = new Set(Object.keys(CATEGORY_LABELS));
 import { requireSession } from "@/lib/auth";
 import { startOfWeek, todayIn } from "@/lib/dates";
 
-const { budgets, subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims } = schema;
+const { subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims } = schema;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE = { test: (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d) };
 /** Form ids must be positive integers. */
@@ -110,24 +110,6 @@ export async function removeSetAside(form: FormData) {
   const id = idOf(form, "id");
   if (!id) return;
   await getDb().delete(setAsides).where(eq(setAsides.id, id));
-  refresh();
-}
-
-export async function saveBudget(form: FormData) {
-  await requireSession();
-  const category = String(form.get("category"));
-  const limit = Number(form.get("limit"));
-  if (!SPENDING_CATEGORIES.includes(category) || !Number.isFinite(limit) || limit <= 0 || limit > 10_000_000) return;
-  await getDb()
-    .insert(budgets)
-    .values({ category, monthlyLimit: limit })
-    .onConflictDoUpdate({ target: budgets.category, set: { monthlyLimit: limit } });
-  refresh();
-}
-
-export async function deleteBudget(form: FormData) {
-  await requireSession();
-  await getDb().delete(budgets).where(eq(budgets.category, String(form.get("category"))));
   refresh();
 }
 
@@ -234,8 +216,8 @@ export async function removeTripCost(form: FormData) {
 export async function saveWeeklyAim(form: FormData) {
   await requireSession();
   const weekStart = startOfWeek(todayIn());
-  const rawCat = String(form.get("category") ?? "");
-  const category = rawCat && SPENDING_CATEGORIES.includes(rawCat) ? rawCat : null;
+  // One line for the whole week (no per-category aims); it carries forward until changed.
+  const category = null;
   const amount = Number(form.get("amount"));
   if (!Number.isFinite(amount) || amount < 1 || amount > 100_000) return;
   const planIf = String(form.get("planIf") ?? "").trim().slice(0, 80) || null;
@@ -245,9 +227,10 @@ export async function saveWeeklyAim(form: FormData) {
   refresh();
 }
 
+/** Back to "what comes in" as the line. Aims carry forward, so every saved one goes. */
 export async function clearWeeklyAim() {
   await requireSession();
-  await getDb().delete(weeklyAims).where(eq(weeklyAims.weekStart, startOfWeek(todayIn())));
+  await getDb().delete(weeklyAims);
   refresh();
 }
 

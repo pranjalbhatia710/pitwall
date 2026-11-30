@@ -50,7 +50,6 @@ export type Account = {
 /** set_aside: one-time (tuition). monthly: kept aside every month (rent). extra: money banks don't report. goal: how much to put away. */
 export type SetAside = { id: number; kind: "set_aside" | "monthly" | "extra" | "goal"; name: string; amount: number };
 
-export type Budget = { category: string; monthlyLimit: number };
 
 export type Trip = { id: number; name: string; startDate: string; endDate: string };
 

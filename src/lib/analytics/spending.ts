@@ -1,4 +1,4 @@
-import type { Budget, Txn } from "../types";
+import type { Txn } from "../types";
 import { addDays, dayOfMonth, daysInMonth, inRange, startOfMonth } from "../dates";
 import { countsAsSpending, effectiveCategory, round2, spend } from "../money";
 
@@ -44,28 +44,3 @@ export function monthToDate(txns: Txn[], today: string) {
   return { start, spent, projected, lastMonthSoFar, lastMonthTotal };
 }
 
-export type BudgetStatus = {
-  category: string;
-  limit: number;
-  spent: number;
-  pct: number;
-  projected: number;
-  state: "ok" | "warn" | "over";
-};
-
-export function budgetStatuses(txns: Txn[], budgets: Budget[], today: string): BudgetStatus[] {
-  const start = startOfMonth(today);
-  const cats = byCategory(spendingTxns(txns, start, today));
-  const spentBy = new Map(cats.map((c) => [c.category, c.total]));
-  const day = dayOfMonth(today);
-  const dim = daysInMonth(today);
-  return budgets
-    .map((b) => {
-      const spent = spentBy.get(b.category) ?? 0;
-      const pct = b.monthlyLimit > 0 ? spent / b.monthlyLimit : 0;
-      const projected = round2((spent / day) * dim);
-      const state: BudgetStatus["state"] = pct >= 1 ? "over" : pct >= 0.8 || projected > b.monthlyLimit * 1.1 ? "warn" : "ok";
-      return { category: b.category, limit: b.monthlyLimit, spent, pct, projected, state };
-    })
-    .sort((a, b) => b.pct - a.pct);
-}

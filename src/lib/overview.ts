@@ -1,23 +1,25 @@
 import "server-only";
-import { addDays, startOfWeek, todayIn } from "./dates";
-import { getAccounts, getBudgets, getItems, getSetAsides, getSubscriptionOverrides, getTxns, getWeeklyAims } from "./queries";
+import { addDays, todayIn } from "./dates";
+import { getAccounts, getItems, getSetAsides, getSubscriptionOverrides, getTrips, getTxns, getWeeklyAims } from "./queries";
 import { markInternalTransfers, markRefunds } from "./money";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
 import { balances, buildDigest } from "./analytics/digest";
-import { nextMove } from "./analytics/nextMove";
-import { aimStatus } from "./analytics/accountability";
+import { nextMove, type NextMove } from "./analytics/nextMove";
+import { currentAim, toReview, weekLine } from "./analytics/accountability";
+import { detectTrips } from "./analytics/trips";
 
-/** Everything the dashboard and the daily digest need, loaded once. */
+const lowBalance = () => (process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100);
+
+/** Everything Home, Spending, Money and the daily email need, loaded once. */
 export async function loadOverview() {
   const today = todayIn();
-  const [rawTxns, accounts, budgets, overrides, lines, items, aims] = await Promise.all([
+  const [rawTxns, accounts, overrides, lines, items, aims] = await Promise.all([
     getTxns(addDays(today, -400)),
     getAccounts(),
-    getBudgets(),
     getSubscriptionOverrides(),
     getSetAsides(),
     getItems(),
-    getWeeklyAims(addDays(startOfWeek(today), -7)),
+    getWeeklyAims(addDays(today, -400)),
   ]);
   const txns = markRefunds(
     markInternalTransfers(rawTxns, {
@@ -25,44 +27,64 @@ export async function loadOverview() {
       ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
     }),
   );
-  const setAsides = lines.filter((l) => l.kind === "set_aside" || l.kind === "monthly");
+  const held = lines.filter((l) => l.kind === "set_aside" || l.kind === "monthly");
   const goal = lines.find((l) => l.kind === "goal") ?? null;
   const extras = lines.filter((l) => l.kind === "extra");
   const cancelledAt = new Map(overrides.filter((o) => o.status === "cancelled").map((o) => [o.merchantKey, o.updatedAt.toISOString().slice(0, 10)]));
   const subscriptions = flagChargedAfterCancel(detectSubscriptions(txns, today, overrides), cancelledAt);
-  const setAsideTotal = setAsides.reduce((s, x) => s + x.amount, 0);
+  const heldTotal = held.reduce((s, x) => s + x.amount, 0);
   const extraCash = extras.reduce((s, x) => s + x.amount, 0);
-  return { today, txns, accounts, budgets, subscriptions, setAsides, setAsideTotal, extras, extraCash, aims, goal };
+  const aim = currentAim(aims, today);
+  return { today, txns, accounts, items, subscriptions, held, heldTotal, extras, extraCash, aim, goal };
 }
 
-export async function makeDigest() {
-  const o = await loadOverview();
-  const current = o.aims.find((a) => a.weekStart === startOfWeek(o.today));
-  const aim = current ? aimStatus(o.txns, current, o.today) : null;
-  const items = await getItems();
-  const bal = balances(o.accounts, o.setAsideTotal, o.extraCash);
-  const move = nextMove({
+export type Overview = Awaited<ReturnType<typeof loadOverview>>;
+
+/** The one next move. Home and the email both call this, so they always agree. */
+export async function loadNextMove(o: Overview): Promise<NextMove> {
+  const saved = await getTrips();
+  const bal = balances(o.accounts, o.heldTotal, o.extraCash);
+  const week = weekLine(o.txns, o.today, o.aim, "current");
+  const trip = detectTrips(o.txns.filter((t) => t.tripId === null), process.env.HOME_REGION || "IN").find(
+    (t) => t.endDate >= addDays(o.today, -21) && !saved.some((s) => t.startDate <= s.endDate && t.endDate >= s.startDate),
+  );
+  return nextMove({
     txns: o.txns,
     today: o.today,
     accounts: o.accounts,
-    setAsideTotal: o.setAsideTotal,
+    heldTotal: o.heldTotal,
     goal: o.goal?.amount ?? null,
     putAway: bal.putAway,
-    bankErrors: items.filter((i) => i.status !== "ok").map((i) => i.institutionName ?? "a bank"),
-    toReview: o.txns.filter((t) => !t.reviewed && !t.internal && t.amount !== 0 && t.date >= addDays(o.today, -14)).length,
-    aimSet: !!current,
-    aimState: aim?.state ?? null,
-    plan: current ? { planIf: current.planIf, planThen: current.planThen } : null,
+    bankErrors: o.items.filter((i) => i.status !== "ok").map((i) => i.institutionName ?? "a bank"),
+    lowCash: { low: o.accounts.some((a) => a.type === "depository") && bal.spendable < lowBalance(), amount: bal.spendable },
+    subscriptions: o.subscriptions,
+    toReview: toReview(o.txns, o.today).length,
+    aimPast: week.over > 0 ? { over: week.over, planIf: o.aim?.planIf ?? null, planThen: o.aim?.planThen ?? null } : null,
+    trip: trip ? { place: trip.regions[0] ?? "Trip", start: trip.startDate, end: trip.endDate } : null,
   });
-  return buildDigest({
-    ...o,
-    aim,
-    move,
+}
+
+/** Home and the email, built from the same pieces. */
+export async function loadRecap(appUrl?: string) {
+  const o = await loadOverview();
+  const move = await loadNextMove(o);
+  const digest = buildDigest({
+    today: o.today,
+    txns: o.txns,
+    accounts: o.accounts,
+    setAsideTotal: o.heldTotal,
+    extraCash: o.extraCash,
+    lowBalance: lowBalance(),
+    week: weekLine(o.txns, o.today, o.aim, "home"),
     goal: o.goal?.amount ?? null,
-    hourlyWage: process.env.HOURLY_WAGE ? Number(process.env.HOURLY_WAGE) : undefined,
-    lowBalance: process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100,
-    appUrl: process.env.APP_URL,
+    move: move.href || move.text !== "Nothing to do today." ? move : null,
+    appUrl,
   });
+  return { o, move, digest };
+}
+
+export async function makeDigest() {
+  return (await loadRecap(process.env.APP_URL)).digest;
 }
 
 /** Transactions with internal transfers marked, for pages that don't need the full overview. */

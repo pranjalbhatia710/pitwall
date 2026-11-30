@@ -129,8 +129,8 @@ export function buildReport(txns: Txn[], range: Range): Report {
     const net = Math.round(paid) - Math.round(back);
     insights.push(
       net >= 0
-        ? { stat: usd(net, { cents: false }), text: `to friends after paybacks: paid ${usd(paid, { cents: false })}, got ${usd(back, { cents: false })}.`, href: { cat: "P2P" } }
-        : { stat: `+${usd(-net, { cents: false })}`, text: `back from friends: paid ${usd(paid, { cents: false })}, got ${usd(back, { cents: false })}.`, href: { cat: "P2P" } },
+        ? { stat: usd(net, { cents: false }), text: `to friends, counting what they paid back. You sent ${usd(paid, { cents: false })}. Friends paid you back: ${usd(back, { cents: false })}.`, href: { cat: "P2P" } }
+        : { stat: usd(back, { cents: false }), text: `Friends paid you back: more than the ${usd(paid, { cents: false })} you sent them.`, href: { cat: "P2P" } },
     );
   }
 

@@ -1,7 +1,3 @@
-import type { DayMark } from "@/lib/analytics/accountability";
-import { prettyDate } from "@/lib/dates";
-import { usd } from "@/lib/money";
-import { Tally3D } from "./Tally3D";
 
 export type Mood = "rest" | "calm" | "steady" | "alert";
 
@@ -71,36 +67,5 @@ export function Tally({ mood, crest, size = 72, cheer = false }: { mood: Mood; c
         )}
       </g>
     </svg>
-  );
-}
-
-/** Seven dots for the last 7 finished days. Filled = about your usual or under (usual × 1.25). */
-export function WeekDots({ marks }: { marks: DayMark[] }) {
-  return (
-    <span className="flex items-center gap-1.5" role="img" aria-label={`${marks.filter((m) => m.under).length} of ${marks.length} days about your usual or under`}>
-      {marks.map((m, n) => (
-        <span
-          key={m.date}
-          title={`${prettyDate(m.date)}: ${usd(m.total)}`}
-          className={`dot-pop inline-block h-3.5 w-3.5 rounded-full border-2 border-ink ${m.under ? "bg-bar" : "bg-surface"}`}
-          style={{ "--i": n } as React.CSSProperties}
-        />
-      ))}
-    </span>
-  );
-}
-
-export function TallyRow({ greeting, mood, crest, marks, line, cheer }: { greeting: string; mood: Mood; crest: [number, number, number]; marks: DayMark[]; line: string; cheer?: boolean }) {
-  return (
-    <div className="rise flex items-center gap-3" style={{ "--i": 0 } as React.CSSProperties}>
-      <Tally3D mood={mood} crest={crest} size={112} cheer={cheer}>
-        <Tally mood={mood} crest={crest} cheer={cheer} size={84} />
-      </Tally3D>
-      <div className="min-w-0">
-        <div className="display text-lg font-semibold">{greeting}</div>
-        {marks.length ? <WeekDots marks={marks} /> : null}
-        <p className="mt-1 text-sm text-ink-2">{line}</p>
-      </div>
-    </div>
   );
 }

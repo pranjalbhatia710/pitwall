@@ -3,11 +3,12 @@
 Your own Rocket Money. Open source, self-hosted, and free to run.
 
 - **Bank sync** through Plaid (read-only), every morning
-- **Spending** by day and category, with "your usual" as the benchmark
+- **Three tabs**: Home (today, in three lines and one next move), Spending (where it went), Money (your goal)
+- **One week line**: each Mon–Sun against what comes in each week, or a line you set. Going past it means savings paid for the rest
+- **One next move** at a time, the same on Home and in the email: reconnect a bank, low cash, money ready to put away (with the math shown on Money), a subscription problem, charges to look over
 - **Subscriptions** found from repeating charges, with price-hike and "charged after you cancelled" flags
-- **Budgets** that show your pace, not a "money left" number
-- **Trips**: what a trip really cost, and how your spending changed before vs. after
-- **Morning email** with yesterday, this week vs. your usual week, online orders, renewals, and balances
+- **Trips**: what a trip really cost, including flights booked ahead and anything paid another way
+- **Morning email** with the same lines as Home
 
 Why it works the way it does: [docs/why.md](docs/why.md).
 

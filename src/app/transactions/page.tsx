@@ -3,12 +3,14 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { requirePageSession } from "@/lib/auth";
 import { getTrips } from "@/lib/queries";
-import { getMarkedTxns } from "@/lib/overview";
-import { addDays, inRange, prettyDate, todayIn } from "@/lib/dates";
-import { CATEGORY_LABELS, countsAsSpending, displayName, effectiveCategory, label, round2, usd } from "@/lib/money";
+import { getMarkedTxns, loadOverview } from "@/lib/overview";
+import { addDays, inRange, prettyDate } from "@/lib/dates";
+import { CATEGORY_LABELS, countsAsSpending, effectiveCategory, label, round2, usd } from "@/lib/money";
 import { buildReport, periodRange, type PeriodKey } from "@/lib/analytics/report";
+import { toReview } from "@/lib/analytics/accountability";
+import { cameIn as cameInBetween } from "@/lib/analytics/digest";
 import type { Txn } from "@/lib/types";
-import { Avatar, CategoryBars, ChargeLine, Empty, NotCounted, PageTitle, PaceChart, Section } from "@/components/charts";
+import { CategoryBars, ChargeLine, Empty, NotCounted, PageTitle, PaceChart, Section } from "@/components/charts";
 import { ReviewQueue } from "@/components/ReviewQueue";
 import { SubmitButton } from "@/components/client";
 import { ThisWeek } from "@/components/ThisWeek";
@@ -44,11 +46,12 @@ async function Spending({ searchParams }: { searchParams: SP }) {
   const one = (v: unknown) => (typeof v === "string" ? v : undefined);
   const sp = { p: one(raw.p), cat: one(raw.cat), q: one(raw.q) };
   const key: PeriodKey = sp.p === "last" || sp.p === "90" ? sp.p : "month";
-  const today = todayIn();
-  const range = periodRange(key, today);
   const q = (sp.q ?? "").toLowerCase().trim().slice(0, 80);
+  const [o, trips] = await Promise.all([loadOverview(), getTrips()]);
+  const today = o.today;
+  const range = periodRange(key, today);
   // A search looks through everything synced (up to two years), not just this period.
-  const [all, trips] = await Promise.all([getMarkedTxns(q ? addDays(today, -730) : addDays(range.prevStart, -95)), getTrips()]);
+  const all = q ? await getMarkedTxns(addDays(today, -730)) : o.txns;
   const r = buildReport(all, range);
 
   const list = all.filter(
@@ -86,12 +89,9 @@ async function Spending({ searchParams }: { searchParams: SP }) {
   };
   const nowLine = cumulative(range.start, range.end, today);
   const beforeLine = cumulative(range.prevStart, range.prevEnd, range.prevEnd);
-  const cameIn = -all
-    .filter((t) => !t.internal && !t.excluded && effectiveCategory(t) === "INCOME" && t.amount < 0 && inRange(t.date, range.start, range.end))
-    .reduce((a, t) => a + t.amount, 0);
-  const review = all
-    .filter((t) => !t.reviewed && !t.internal && t.amount !== 0 && t.date >= addDays(today, -14))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const cameIn = cameInBetween(all, range.start, range.end);
+  const review = toReview(o.txns, today);
+  const subsYear = o.subscriptions.filter((x) => x.status !== "cancelled" && x.active).reduce((a, x) => a + x.monthlyCost, 0) * 12;
   const periodName = key === "month" ? "This month" : key === "last" ? "Last month" : "Last 90 days";
   const beforeName = key === "month" ? "Last month" : key === "last" ? "Month before" : "90 days before";
   const filtered = Boolean(sp.cat || q);
@@ -109,6 +109,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
       >
         You spent {usd(r.total, { cents: false })} {range.label}.
       </PageTitle>
+      <NotCounted />
 
       <nav className="segmented" aria-label="Period">
         {PERIODS.map((p) => (
@@ -120,34 +121,20 @@ async function Spending({ searchParams }: { searchParams: SP }) {
 
       {!filtered ? <ReviewQueue txns={review} /> : null}
 
+      {!filtered ? <ThisWeek txns={o.txns} today={today} aim={o.aim} /> : null}
+
       {!filtered ? (
         <Section title={`${periodName} vs ${beforeName.toLowerCase()}`}>
           <PaceChart now={nowLine} before={beforeLine} nowLabel={periodName} beforeLabel={beforeName} />
-          <div className="mt-4 grid grid-cols-2 gap-3 border-t-2 border-dashed border-[var(--hair)] pt-3 text-sm">
-            <div>
-              <div className="text-ink-2">Came in</div>
-              <div className="display num text-xl font-semibold">{usd(cameIn, { cents: false })}</div>
-            </div>
-            <div>
-              <div className="text-ink-2">Went out</div>
-              <div className="display num text-xl font-semibold">{usd(r.total, { cents: false })}</div>
-            </div>
-          </div>
-          <p className="mt-2 text-sm">
+          <p className="mt-3 border-t-2 border-dashed border-[var(--hair)] pt-3 text-sm">
+            {usd(cameIn, { cents: false })} came in, {usd(r.total, { cents: false })} went out.{" "}
             {cameIn <= 0
-              ? "No paychecks in yet this period."
+              ? "No paychecks in yet."
               : r.total > cameIn
-                ? `${usd(r.total - cameIn, { cents: false })} more went out than came in.`
-                : `You kept ${usd(cameIn - r.total, { cents: false })} of what came in.`}
+                ? "More went out than came in. That's from savings."
+                : "Less went out than came in."}
           </p>
-          <NotCounted />
         </Section>
-      ) : null}
-
-      {key === "month" && !filtered ? (
-        <Suspense fallback={null}>
-          <ThisWeek />
-        </Suspense>
       ) : null}
 
       <Section
@@ -157,11 +144,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
             <Link href={href({ cat: null })} className="btn press text-xs">
               Show all
             </Link>
-          ) : (
-            <Link href="/budgets" className="btn press text-xs">
-              Budgets
-            </Link>
-          )
+          ) : null
         }
       >
         {r.categories.length ? (
@@ -169,28 +152,20 @@ async function Spending({ searchParams }: { searchParams: SP }) {
         ) : (
           <Empty>No charges yet.</Empty>
         )}
-        {r.merchants.length ? (
-          <div className="mt-5 border-t-2 border-dashed border-[var(--hair)] pt-3">
-            <div className="mb-2 text-sm text-ink-2">Most often</div>
-            <ol className="space-y-2 text-sm">
-              {r.merchants
-                .slice()
-                .sort((a, b) => b.count - a.count || b.total - a.total)
-                .slice(0, 3)
-                .map((m) => {
-                  const logo = list.find((t) => displayName(t) === m.name)?.logoUrl;
-                  return (
-                    <li key={m.name}>
-                      <Link href={href({ cat: null, q: m.name }) + "#list"} className="press flex min-h-11 items-center gap-3">
-                        <Avatar name={m.name} src={logo} />
-                        <span className="min-w-0 flex-1 truncate font-semibold">{m.name}</span>
-                        <span className="text-xs text-ink-2">{m.count}×</span>
-                        <span className="num w-16 text-right">{usd(m.total, { cents: false })}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-            </ol>
+        {!sp.cat ? (
+          <div className="mt-4 divide-y divide-[var(--hair)] border-t-2 border-dashed border-[var(--hair)]">
+            <Link href="/subscriptions" className="press flex min-h-11 items-center justify-between gap-3 text-sm">
+              <span className="font-semibold">Subscriptions</span>
+              <span className="text-ink-2">
+                {usd(subsYear, { cents: false })} a year <span aria-hidden>›</span>
+              </span>
+            </Link>
+            <Link href="/trips" className="press flex min-h-11 items-center justify-between gap-3 text-sm">
+              <span className="font-semibold">Trips</span>
+              <span className="text-ink-2">
+                {trips.length ? `${trips.length} saved` : "None saved yet"} <span aria-hidden>›</span>
+              </span>
+            </Link>
           </div>
         ) : null}
         <p className="mt-4 text-xs text-ink-2">Chips compare with {range.prevLabel}. Tap a row to see its charges.</p>

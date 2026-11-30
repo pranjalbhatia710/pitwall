@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { txn } from "../test-helpers";
 import { countsAsSpending, effectiveCategory, markInternalTransfers, markRefunds, spend } from "../money";
 import { detectSubscriptions, merchantKey, upcomingRenewals } from "./subscriptions";
-import { budgetStatuses, monthToDate } from "./spending";
+import { monthToDate } from "./spending";
 import { detectTrips, tripSummary } from "./trips";
 import { balances, buildDigest } from "./digest";
+import { currentAim, toReview, weekLine, weeklyIncome } from "./accountability";
 import { addDays, addMonths } from "../dates";
 import { buildReport, periodRange } from "./report";
 
@@ -75,16 +76,12 @@ describe("subscriptions", () => {
   });
 });
 
-describe("budgets and pace", () => {
-  it("computes month-to-date, pace and budget state", () => {
+describe("month so far", () => {
+  it("computes month-to-date", () => {
     const list = Array.from({ length: 10 }, (_, i) => txn({ amount: 20, date: addDays("2026-11-01", i), category: "FOOD_AND_DRINK" }));
     const m = monthToDate(list, "2026-11-10");
     expect(m.spent).toBe(200);
     expect(m.projected).toBe(600);
-    const [b] = budgetStatuses(list, [{ category: "FOOD_AND_DRINK", monthlyLimit: 300 }], "2026-11-10");
-    expect(b.state).toBe("warn"); // 67% spent but on pace for 600
-    const [b2] = budgetStatuses(list, [{ category: "FOOD_AND_DRINK", monthlyLimit: 150 }], "2026-11-10");
-    expect(b2.state).toBe("over");
   });
 });
 
@@ -119,8 +116,8 @@ describe("trips", () => {
 });
 
 describe("digest", () => {
-  it("builds a short, benchmarked summary", () => {
-    const today = "2026-11-30"; // a Monday
+  it("says the same three things as Home, in the same order", () => {
+    const today = "2026-11-30"; // a Monday, so Home and the email report last week
     const list = [
       ...Array.from({ length: 70 }, (_, i) => txn({ amount: 20, date: addDays("2026-09-20", i), category: "FOOD_AND_DRINK" })),
       txn({ amount: 64, date: "2026-11-29", merchant: "Amazon", channel: "online" }),
@@ -130,17 +127,24 @@ describe("digest", () => {
       { id: "c", name: "Checking", mask: "0001", type: "depository", subtype: "checking", current: 80, available: 60, creditLimit: null, institution: "Sample Bank", hidden: false },
       { id: "cc", name: "Card", mask: "0002", type: "credit", subtype: "credit card", current: 250, available: null, creditLimit: 1000, institution: "Sample Bank", hidden: false },
     ];
-    const d = buildDigest({ today, txns: list, accounts, budgets: [{ category: "FOOD_AND_DRINK", monthlyLimit: 300 }], subscriptions: [] });
+    const week = weekLine(list, today, null, "home");
+    expect(week.label).toBe("Last week");
+    expect(week.spent).toBe(196);
+    expect(week.sentence).toBe("Last week: $196, usually about $140.");
+    const move = { text: "Look over 3 new charges.", why: "One tap each.", href: "/transactions", cta: "Review" };
+    const d = buildDigest({ today, txns: list, accounts, week, goal: 8000, move });
     expect(d.data.yesterday.total).toBe(64);
-    expect(d.data.online).toMatchObject({ count: 2, total: 76, topMerchant: "Amazon", topCount: 2 });
     expect(d.data.lowCash).toBe(true);
-    expect(d.text).toContain("Anything unusual this week?");
-    expect(d.text).toContain("(your usual: $140)");
-    expect(d.text).toContain("Not counted: rent, tuition");
-    expect(d.subject).toMatch(/^\$64 yesterday · \$\d+ last 7 days/);
     expect(d.data.hero).toBe("You spent $64 yesterday, more than your usual $20.");
-    expect(d.data.worth[0].text).toBe("Cash after set-asides is under $100.");
+    expect(d.subject).toBe("$64 yesterday · $196 last week · $0 of $8,000 put away");
+    const lines = d.text.split("\n");
+    expect(lines.slice(0, 3)).toEqual([d.data.hero, week.sentence, "Put away: $0 of $8,000."]);
+    expect(d.text).toContain("Your next move: Look over 3 new charges.");
+    expect(d.text).toContain("Anything unusual this week?");
+    expect(d.text).toContain("Not counted: rent, tuition");
     expect(d.text).not.toContain("to spend");
+    // The HTML carries the same sentences as the text.
+    for (const line of [d.data.hero, week.sentence, move.text]) expect(d.html).toContain(line.replace(/'/g, "'"));
     expect(balances(accounts).netWorth).toBe(-190);
   });
 });
@@ -219,29 +223,39 @@ describe("refunds and trip costs", () => {
   });
 });
 
-describe("accountability", () => {
-  it("counts days at or under your usual, and the run ending yesterday", async () => {
-    const { weekDots, runLength } = await import("./accountability");
-    const days = [30, 5, 40, 10, 12, 0, 8].map((total, i) => ({ date: `2026-11-${String(23 + i).padStart(2, "0")}`, total }));
-    const marks = weekDots(days, 16);
-    expect(marks.filter((m) => m.under).length).toBe(5);
-    expect(runLength(marks)).toBe(4);
-    expect(weekDots(days, 0)).toEqual([]);
+describe("the week line", () => {
+  const pay = (d: string, amount = 550) => txn({ amount: -amount, date: d, category: "INCOME", name: "SAMPLE PAYROLL" });
+  const buy = (amount: number, date: string) => txn({ amount, date, category: "FOOD_AND_DRINK" });
+  const pays = ["2026-10-09", "2026-10-23", "2026-11-06", "2026-11-20"].map((d) => pay(d));
+
+  it("uses what comes in each week unless you set your own", () => {
+    expect(weeklyIncome(pays, "2026-12-02")).toBe(275);
+    const under = weekLine([...pays, buy(120, "2026-12-01")], "2026-12-02", null);
+    expect(under.sentence).toBe("This week: $120. About $275 comes in a week.");
+    const over = weekLine([...pays, buy(310, "2026-12-01")], "2026-12-02", null);
+    expect(over.over).toBe(35);
+    expect(over.sentence).toBe("This week: $310. That's $35 more than comes in, so it's from savings.");
+    const aim = { weekStart: "2026-11-23", category: null, amount: 200, planIf: null, planThen: null };
+    expect(weekLine([...pays, buy(120, "2026-12-01")], "2026-12-02", aim).sentence).toBe("This week: $120 of your $200 aim.");
   });
 
-  it("tracks a weekly aim by pace, never as money left", async () => {
-    const { aimStatus, suggestAim } = await import("./accountability");
-    const { startOfWeek } = await import("../dates");
-    expect(startOfWeek("2026-11-30")).toBe("2026-11-30");
-    expect(startOfWeek("2026-12-06")).toBe("2026-11-30");
-    const food = (amount: number, date: string) => txn({ amount, date, category: "FOOD_AND_DRINK" });
-    const list = [food(20, "2026-12-01"), food(25, "2026-12-02"), txn({ amount: 100, date: "2026-12-02", category: "GENERAL_MERCHANDISE" })];
-    const s = aimStatus(list, { weekStart: "2026-11-30", category: "FOOD_AND_DRINK", amount: 60, planIf: null, planThen: null }, "2026-12-02");
-    expect(s.spent).toBe(45);
-    expect(s.dayOfWeek).toBe(3);
-    expect(s.state).toBe("ahead");
-    const past = Array.from({ length: 8 }, (_, i) => food(52, addDays("2026-11-23", -7 * i)));
-    expect(suggestAim(past, "2026-12-02", "FOOD_AND_DRINK")).toBe(50);
+  it("weeks run Monday to Sunday, and Home reports last week on a Monday", () => {
+    const list = [...pays, buy(50, "2026-11-29"), buy(10, "2026-11-30")];
+    expect(weekLine(list, "2026-11-30", null, "current")).toMatchObject({ label: "This week", spent: 10, day: 1 });
+    expect(weekLine(list, "2026-11-30", null, "home")).toMatchObject({ label: "Last week", start: "2026-11-23", end: "2026-11-29", spent: 50 });
+  });
+
+  it("an aim carries forward until changed", () => {
+    const a = (weekStart: string, amount: number) => ({ weekStart, category: null, amount, planIf: null, planThen: null });
+    expect(currentAim([a("2026-11-16", 150), a("2026-11-23", 200)], "2026-12-02")?.amount).toBe(200);
+    expect(currentAim([a("2026-12-07", 300)], "2026-12-02")).toBeNull();
+  });
+
+  it("only asks you to review charges that count as spending", () => {
+    const rent = txn({ amount: 740, date: "2026-11-29", category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT", name: "SAMPLE APTS RENT" });
+    const lunch = buy(12, "2026-11-29");
+    const old = buy(9, "2026-11-01");
+    expect(toReview([rent, lunch, old, pay("2026-11-28")], "2026-11-30").map((t) => t.id)).toEqual([lunch.id]);
   });
 });
 
@@ -254,22 +268,30 @@ describe("refunds skip friends", () => {
 });
 
 describe("next move", () => {
-  it("says how much to move toward the goal, keeping set-asides and a month of spending", async () => {
-    const { nextMove } = await import("./nextMove");
-    const acct = (id: string, name: string, bal: number, growing = false) => ({ id, name, mask: null, type: "depository", subtype: "savings", current: bal, available: bal, creditLimit: null, institution: "Bank", hidden: false, growing });
-    const accounts = [acct("a", "Main Savings", 20000), acct("b", "HYSA", 1000, true)];
+  const acct = (id: string, name: string, bal: number, growing = false) => ({ id, name, mask: null, type: "depository", subtype: "savings", current: bal, available: bal, creditLimit: null, institution: "Bank", hidden: false, growing });
+  const base = { today: "2026-11-30", heldTotal: 0, goal: null, putAway: 0, bankErrors: [], lowCash: { low: false, amount: 500 }, subscriptions: [], toReview: 0, aimPast: null, trip: null };
+
+  it("says how much to move toward the goal, keeping rent, tuition and a month of spending", async () => {
+    const { nextMove, movable } = await import("./nextMove");
+    const accounts = [acct("a", "SAMPLE SAVINGS", 20000), acct("b", "HYSA", 1000, true)];
     const txns = [txn({ amount: 900, date: "2026-11-20", category: "GENERAL_MERCHANDISE" })];
-    const m = nextMove({ txns, today: "2026-11-30", accounts, setAsideTotal: 12000, goal: 8000, putAway: 1000, bankErrors: [], toReview: 0, aimSet: false, aimState: null, plan: null });
-    // movable = 20000 - 12000 - 0 owed - 900 buffer = 7100; gap = 7000 → move 7000
-    expect(m?.text).toBe("Move $7,000 from Main Savings to HYSA.");
-    expect(m?.why).toContain("That hits your $8,000 goal");
+    // 20,000 not put away − 12,000 held − 0 on cards − 900 month of spending = 7,100 ready; 7,000 still needed.
+    expect(movable(accounts, 12000, 900)).toMatchObject({ notPutAway: 20000, held: 12000, owed: 0, buffer: 900, amount: 7100 });
+    const m = nextMove({ ...base, txns, accounts, heldTotal: 12000, goal: 8000, putAway: 1000 });
+    expect(m.text).toBe("Move $7,000 from Sample Savings to HYSA.");
+    expect(m.why).toContain("That hits your $8,000 goal");
+    expect(m.cta).toBe("See the math");
   });
 
-  it("falls back to setting a weekly aim based on what comes in", async () => {
+  it("puts low cash first and says nothing when nothing needs you", async () => {
     const { nextMove } = await import("./nextMove");
-    const pay = (d: string) => txn({ amount: -250, date: d, category: "INCOME" });
-    const m = nextMove({ txns: [pay("2026-11-10"), pay("2026-11-24")], today: "2026-11-30", accounts: [], setAsideTotal: 0, goal: null, putAway: 0, bankErrors: [], toReview: 0, aimSet: false, aimState: null, plan: null });
-    expect(m?.text).toBe("Set this week's aim.");
-    expect(m?.why).toContain("About $65 a week");
+    const low = nextMove({ ...base, txns: [], accounts: [], lowCash: { low: true, amount: 80 }, toReview: 5 });
+    expect(low.text).toBe("Cash is low: $80 after rent, tuition and cards.");
+    expect(nextMove({ ...base, txns: [], accounts: [], lowCash: { low: true, amount: -120 } }).text).toBe("Cash is short: rent, tuition and cards need $120 more than you have.");
+    expect(nextMove({ ...base, txns: [], accounts: [], toReview: 5 }).text).toBe("Look over 5 new charges.");
+    const past = nextMove({ ...base, txns: [], accounts: [], aimPast: { over: 35, planIf: "I'm about to order food", planThen: "I'll cook first" } });
+    expect(past.text).toBe("You're $35 past your line this week.");
+    expect(past.why).toContain("if I'm about to order food, then I'll cook first");
+    expect(nextMove({ ...base, txns: [], accounts: [] })).toEqual({ text: "Nothing to do today." });
   });
 });

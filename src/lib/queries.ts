@@ -1,10 +1,10 @@
 import "server-only";
 import { asc, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "./db";
-import type { Account, Budget, SetAside, SubscriptionOverride, Trip, TripCost, Txn } from "./types";
+import type { Account, SetAside, SubscriptionOverride, Trip, TripCost, Txn } from "./types";
 import type { Aim } from "./analytics/accountability";
 
-const { transactions, accounts, plaidItems, budgets, trips, subscriptionOverrides, setAsides, tripCosts, weeklyAims } = schema;
+const { transactions, accounts, plaidItems, trips, subscriptionOverrides, setAsides, tripCosts, weeklyAims } = schema;
 
 export async function getTxns(sinceDate: string): Promise<Txn[]> {
   const rows = await getDb()
@@ -64,10 +64,6 @@ export async function getItems() {
     lastSyncedAt: plaidItems.lastSyncedAt,
     createdAt: plaidItems.createdAt,
   }).from(plaidItems).orderBy(asc(plaidItems.createdAt));
-}
-
-export async function getBudgets(): Promise<Budget[]> {
-  return getDb().select().from(budgets).orderBy(asc(budgets.category));
 }
 
 export async function getTrips(): Promise<Trip[]> {

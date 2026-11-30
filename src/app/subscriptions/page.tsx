@@ -27,7 +27,7 @@ async function Subscriptions() {
 
   return (
     <div className="space-y-4">
-      <PageTitle sub="Found from repeating charges.">Subscriptions cost you {usd(monthly * 12, { cents: false })} a year.</PageTitle>
+      <PageTitle sub="Found from repeating charges." back={{ href: "/transactions", label: "Spending" }}>Subscriptions cost you {usd(monthly * 12, { cents: false })} a year.</PageTitle>
       <div className="card divide-y divide-[var(--hair)]">
         {active.length === 0 ? <Empty>No subscriptions yet.</Empty> : null}
         {active.map((s) => (

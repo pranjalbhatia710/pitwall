@@ -33,7 +33,7 @@ async function Trips({ searchParams }: { searchParams: SP }) {
 
   return (
     <div className="space-y-5">
-      <PageTitle sub="What each trip cost, and how you spent before and after.">
+      <PageTitle sub="What each trip cost." back={{ href: "/transactions", label: "Spending" }}>
         {summaries.length ? `${summaries.length} trip${summaries.length === 1 ? "" : "s"} cost ${usd(summaries.reduce((a, s) => a + s.total, 0), { cents: false })}.` : "No trips yet."}
       </PageTitle>
 

@@ -1,7 +1,6 @@
 import Link from "next/link";
-import type { DayMark } from "@/lib/analytics/accountability";
-import { NOT_COUNTED_LINE } from "@/lib/money";
-import { Tally, WeekDots, type Mood } from "./Tally";
+import type { NextMove } from "@/lib/analytics/nextMove";
+import { Tally, type Mood } from "./Tally";
 import { Tally3D } from "./Tally3D";
 
 /**
@@ -14,18 +13,14 @@ export function Recap({
   crest,
   cheer,
   lines,
-  marks,
-  dotsLine,
-  headsUp,
+  move,
 }: {
   greeting: string;
   mood: Mood;
   crest: [number, number, number];
   cheer?: boolean;
   lines: React.ReactNode[];
-  marks: DayMark[];
-  dotsLine: string;
-  headsUp: { text: string; why?: string; href?: string; cta?: string } | null;
+  move: NextMove;
 }) {
   const at = (i: number) => ({ "--i": i }) as React.CSSProperties;
   let n = 0;
@@ -44,36 +39,21 @@ export function Recap({
             {l}
           </p>
         ))}
-        {marks.length ? (
-          <div className="recap-line mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" style={at(n++)}>
-            <WeekDots marks={marks} />
-            <span className="text-sm text-ink-2">{dotsLine}</span>
-          </div>
-        ) : (
-          <p className="recap-line mt-4 text-sm text-ink-2" style={at(n++)}>
-            {dotsLine}
-          </p>
-        )}
-        {headsUp ? (
-          <div className="recap-line mt-4 rounded-2xl border-2 border-ink bg-sun p-3.5" style={at(n++)}>
-            <div className="text-xs font-bold text-ink-2">Your next move</div>
-            <div className="display mt-0.5 text-lg font-semibold leading-snug">{headsUp.text}</div>
-            {headsUp.why ? <p className="mt-1 text-sm">{headsUp.why}</p> : null}
-            {headsUp.href ? (
-              <Link href={headsUp.href} className="btn press mt-3 bg-surface text-sm">
-                {headsUp.cta ?? "Open"}
-              </Link>
-            ) : null}
-          </div>
-        ) : null}
+        <div className={`recap-line mt-4 rounded-2xl border-2 border-ink p-3.5 ${move.href ? "bg-sun" : "bg-surface"}`} style={at(n++)}>
+          <div className="text-xs font-bold text-ink-2">Your next move</div>
+          <div className="display mt-0.5 text-lg font-semibold leading-snug">{move.text}</div>
+          {move.why ? <p className="mt-1 text-sm">{move.why}</p> : null}
+          {move.href ? (
+            <Link href={move.href} className="btn press mt-3 bg-surface text-sm">
+              {move.cta ?? "Open"}
+            </Link>
+          ) : null}
+        </div>
       </div>
 
-      <p className="recap-line mt-4 text-center text-xs text-ink-2" style={at(n++)}>
-        {NOT_COUNTED_LINE}{" "}
-        <Link href="/transactions" className="font-semibold text-ink underline">
-          See where it went
-        </Link>
-      </p>
+      <Link href="/transactions" className="recap-line press mt-4 text-sm font-semibold underline" style={at(n++)}>
+        See where it went
+      </Link>
     </section>
   );
 }

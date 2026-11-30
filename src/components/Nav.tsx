@@ -3,17 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+/** Three places: today (Home), where it went (Spending, which holds Trips and Subscriptions), and the goal (Money). */
 const LINKS = [
-  { href: "/", label: "Home", short: "Home", icon: "home" },
-  { href: "/transactions", label: "Spending", short: "Spending", icon: "receipt" },
-  { href: "/trips", label: "Trips", short: "Trips", icon: "plane" },
-  { href: "/subscriptions", label: "Subscriptions", short: "Subs", icon: "loop" },
-  { href: "/accounts", label: "Money", short: "Money", icon: "wallet" },
+  { href: "/", label: "Home", icon: "home" },
+  { href: "/transactions", label: "Spending", icon: "receipt" },
+  { href: "/accounts", label: "Money", icon: "wallet" },
 ] as const;
+
+const UNDER_SPENDING = ["/trips", "/subscriptions"];
 
 function isActive(path: string, href: string) {
   if (href === "/") return path === "/";
-  return path === href || path.startsWith(`${href}/`) || (href === "/transactions" && path.startsWith("/budgets"));
+  const under = (p: string) => path === p || path.startsWith(`${p}/`);
+  return under(href) || (href === "/transactions" && UNDER_SPENDING.some(under));
 }
 
 export function TopNav() {
@@ -41,7 +43,7 @@ export function TopNav() {
   );
 }
 
-/** Phone tab bar: five equal tabs above the home indicator. */
+/** Phone tab bar: three equal tabs above the home indicator. */
 export function TabBar() {
   const path = usePathname();
   if (path === "/login") return null;
@@ -54,7 +56,7 @@ export function TabBar() {
             <span className={`tab-pill flex h-8 w-14 items-center justify-center rounded-full border-2 ${on ? "border-ink bg-sun" : "border-transparent"}`}>
               <Icon name={l.icon} />
             </span>
-            <span className={on ? "font-extrabold" : ""}>{l.short}</span>
+            <span className={on ? "font-extrabold" : ""}>{l.label}</span>
           </Link>
         );
       })}
@@ -68,8 +70,6 @@ function Icon({ name }: { name: (typeof LINKS)[number]["icon"] }) {
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
       {name === "home" ? <path {...p} d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" /> : null}
       {name === "receipt" ? <path {...p} d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3" /> : null}
-      {name === "plane" ? <path {...p} d="M3 12l18-8-6 17-3-7zM12 14l3-3" /> : null}
-      {name === "loop" ? <path {...p} d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4" /> : null}
       {name === "wallet" ? <path {...p} d="M3 7a2 2 0 0 1 2-2h12v4M3 7v10a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zM16 14h1" /> : null}
     </svg>
   );
