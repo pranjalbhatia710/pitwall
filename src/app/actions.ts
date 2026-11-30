@@ -11,7 +11,7 @@ import { makeDigest } from "@/lib/overview";
 import { sendDigestEmail } from "@/lib/email";
 import { SPENDING_CATEGORIES } from "@/lib/money";
 
-const { budgets, subscriptionOverrides, trips, transactions, accounts } = schema;
+const { budgets, subscriptionOverrides, trips, transactions, accounts, setAsides } = schema;
 
 export async function login(_prev: string | null, form: FormData): Promise<string | null> {
   const pw = String(form.get("password") ?? "");
@@ -51,6 +51,20 @@ export async function toggleAccountHidden(form: FormData) {
   const id = String(form.get("accountId"));
   const hidden = form.get("hidden") === "true";
   await getDb().update(accounts).set({ hidden: !hidden }).where(eq(accounts.accountId, id));
+  refresh();
+}
+
+export async function addSetAside(form: FormData) {
+  const name = String(form.get("name") ?? "").trim().slice(0, 60);
+  const amount = Number(form.get("amount"));
+  const kind = form.get("kind") === "extra" ? "extra" : "set_aside";
+  if (!name || !Number.isFinite(amount) || amount <= 0) return;
+  await getDb().insert(setAsides).values({ name, amount, kind });
+  refresh();
+}
+
+export async function removeSetAside(form: FormData) {
+  await getDb().delete(setAsides).where(eq(setAsides.id, Number(form.get("id"))));
   refresh();
 }
 

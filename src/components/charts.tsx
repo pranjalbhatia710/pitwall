@@ -114,3 +114,26 @@ export function Section({ title, action, children }: { title: string; action?: R
     </section>
   );
 }
+
+/** Merchant logo from Plaid when available, otherwise a letter in a circle. */
+export function Avatar({ name, src }: { name: string; src?: string | null }) {
+  if (src) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt="" className="h-8 w-8 shrink-0 rounded-full border-2 border-ink bg-surface object-cover" loading="lazy" />;
+  }
+  return (
+    <span aria-hidden className="display flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-page text-sm font-semibold">
+      {name.replace(/[^A-Za-z0-9]/g, "").charAt(0).toUpperCase() || "•"}
+    </span>
+  );
+}
+
+/** Change vs the comparison period as a small chip. Up isn't "bad": the arrow and words carry it, not alarm colors. */
+export function DeltaChip({ now, before }: { now: number; before: number }) {
+  if (before <= 0 && now <= 0) return null;
+  const base = "rounded-full border-2 border-ink px-1.5 text-[11px] font-bold leading-4";
+  if (before <= 0) return <span className={`${base} bg-surface`}>new</span>;
+  const pct = Math.round(((now - before) / before) * 100);
+  if (Math.abs(pct) < 5) return <span className={`${base} bg-surface`}>same</span>;
+  return <span className={`${base} ${pct > 0 ? "bg-[#fde2d3]" : "bg-mint"}`}>{pct > 0 ? "↑" : "↓"} {Math.abs(pct)}%</span>;
+}

@@ -1,21 +1,32 @@
 import "server-only";
 import { addDays, todayIn } from "./dates";
-import { getAccounts, getBudgets, getSubscriptionOverrides, getTxns } from "./queries";
+import { getAccounts, getBudgets, getItems, getSetAsides, getSubscriptionOverrides, getTxns } from "./queries";
+import { markInternalTransfers } from "./money";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
 import { buildDigest } from "./analytics/digest";
 
 /** Everything the dashboard and the daily digest need, loaded once. */
 export async function loadOverview() {
   const today = todayIn();
-  const [txns, accounts, budgets, overrides] = await Promise.all([
+  const [rawTxns, accounts, budgets, overrides, lines, items] = await Promise.all([
     getTxns(addDays(today, -400)),
     getAccounts(),
     getBudgets(),
     getSubscriptionOverrides(),
+    getSetAsides(),
+    getItems(),
   ]);
+  const txns = markInternalTransfers(rawTxns, {
+    ownerName: process.env.OWNER_NAME,
+    ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
+  });
+  const setAsides = lines.filter((l) => l.kind === "set_aside");
+  const extras = lines.filter((l) => l.kind === "extra");
   const cancelledAt = new Map(overrides.filter((o) => o.status === "cancelled").map((o) => [o.merchantKey, o.updatedAt.toISOString().slice(0, 10)]));
   const subscriptions = flagChargedAfterCancel(detectSubscriptions(txns, today, overrides), cancelledAt);
-  return { today, txns, accounts, budgets, subscriptions };
+  const setAsideTotal = setAsides.reduce((s, x) => s + x.amount, 0);
+  const extraCash = extras.reduce((s, x) => s + x.amount, 0);
+  return { today, txns, accounts, budgets, subscriptions, setAsides, setAsideTotal, extras, extraCash };
 }
 
 export async function makeDigest() {
@@ -25,5 +36,14 @@ export async function makeDigest() {
     hourlyWage: process.env.HOURLY_WAGE ? Number(process.env.HOURLY_WAGE) : undefined,
     lowBalance: process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100,
     appUrl: process.env.APP_URL,
+  });
+}
+
+/** Transactions with internal transfers marked, for pages that don't need the full overview. */
+export async function getMarkedTxns(since: string) {
+  const [raw, items] = await Promise.all([getTxns(since), getItems()]);
+  return markInternalTransfers(raw, {
+    ownerName: process.env.OWNER_NAME,
+    ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
   });
 }

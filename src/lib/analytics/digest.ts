@@ -1,13 +1,22 @@
 import type { Account, Budget, Txn } from "../types";
 import { addDays, dayOfMonth, daysInMonth, monthLabel, prettyDate, startOfMonth } from "../dates";
-import { displayName, label, round2, spend, usd } from "../money";
+import { displayName, effectiveCategory, label, round2, spend, usd } from "../money";
 import { budgetStatuses, dailySeries, monthToDate, spendingTxns } from "./spending";
 import { upcomingRenewals, type Subscription } from "./subscriptions";
 
-export type Balances = { cash: number; creditOwed: number; loans: number; investments: number; netWorth: number };
+export type Balances = {
+  cash: number;
+  creditOwed: number;
+  loans: number;
+  investments: number;
+  netWorth: number;
+  /** Cash minus money set aside (tuition, rent) minus what's on cards. */
+  spendable: number;
+  setAside: number;
+};
 
-export function balances(accounts: Account[]): Balances {
-  let cash = 0, creditOwed = 0, loans = 0, investments = 0;
+export function balances(accounts: Account[], setAsideTotal = 0, extraCash = 0): Balances {
+  let cash = extraCash, creditOwed = 0, loans = 0, investments = 0;
   for (const a of accounts) {
     if (a.hidden) continue;
     const bal = a.current ?? 0;
@@ -22,6 +31,8 @@ export function balances(accounts: Account[]): Balances {
     loans: round2(loans),
     investments: round2(investments),
     netWorth: round2(cash + investments - creditOwed - loans),
+    spendable: round2(cash - setAsideTotal - creditOwed),
+    setAside: round2(setAsideTotal),
   };
 }
 
@@ -31,6 +42,8 @@ export type DigestInput = {
   accounts: Account[];
   budgets: Budget[];
   subscriptions: Subscription[];
+  setAsideTotal?: number;
+  extraCash?: number;
   hourlyWage?: number;
   lowBalance?: number;
   appUrl?: string;
@@ -60,8 +73,11 @@ export function buildDigest(input: DigestInput): Digest {
   const y = addDays(today, -1);
   const yTxns = spendingTxns(txns, y, y);
   const yTotal = spend(yTxns);
-  const prior = spendingTxns(txns, addDays(y, -30), addDays(y, -1));
-  const usualPerDay = round2(spend(prior) / 30);
+  // "Usual day" = median day over the last 30, clamped at 0, so refunds and friends paying you back
+  // can't drag it negative and one big purchase can't inflate it. Needs 2+ weeks of history.
+  const earliest = txns.reduce((m, t) => (t.date < m ? t.date : m), y);
+  const haveHistory = earliest <= addDays(y, -14);
+  const usualPerDay = haveHistory ? Math.max(0, median(dailyTotals(txns, addDays(y, -30), addDays(y, -1)).map((v) => Math.max(0, v))) ?? 0) : 0;
   const top = [...yTxns]
     .filter((t) => t.amount > 0)
     .sort((a, b) => b.amount - a.amount)
@@ -71,7 +87,7 @@ export function buildDigest(input: DigestInput): Digest {
   // Last 7 days vs your usual week (median of the 8 weeks before), so the number always has a benchmark.
   const weekTotal = spend(spendingTxns(txns, addDays(y, -6), y));
   const pastWeeks = Array.from({ length: 8 }, (_, i) => spend(spendingTxns(txns, addDays(y, -13 - 7 * i), addDays(y, -7 - 7 * i))));
-  const usualWeek = median(pastWeeks.filter((w) => w > 0)) ?? 0;
+  const usualWeek = earliest <= addDays(y, -27) ? (median(pastWeeks.filter((w) => w > 0)) ?? 0) : 0;
 
   // On the 1st, "this month" is empty, so report the month that just ended.
   const monthRef = today.endsWith("-01") ? y : today;
@@ -88,7 +104,12 @@ export function buildDigest(input: DigestInput): Digest {
   };
 
   // Small online orders feel like nothing one at a time; roll them into one weekly number.
-  const onlineTxns = spendingTxns(txns, addDays(y, -6), y).filter((t) => t.channel === "online" && t.amount > 0);
+  // Subscriptions renew on their own, so they aren't "orders".
+  const subNames = new Set(input.subscriptions.map((s) => s.name.toLowerCase()));
+  const ORDER_CATEGORIES = new Set(["GENERAL_MERCHANDISE", "FOOD_AND_DRINK", "ENTERTAINMENT", "PERSONAL_CARE", "HOME_IMPROVEMENT", "OTHER"]);
+  const onlineTxns = spendingTxns(txns, addDays(y, -6), y).filter(
+    (t) => t.channel === "online" && t.amount > 0 && ORDER_CATEGORIES.has(effectiveCategory(t)) && !subNames.has(displayName(t).toLowerCase()),
+  );
   const byMerchant = new Map<string, number>();
   for (const t of onlineTxns) byMerchant.set(displayName(t), (byMerchant.get(displayName(t)) ?? 0) + 1);
   const [topMerchant, topCount] = [...byMerchant.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
@@ -109,8 +130,8 @@ export function buildDigest(input: DigestInput): Digest {
     .filter((t) => t.amount >= bigThreshold)
     .map((t) => ({ name: displayName(t), amount: t.amount, date: t.date }));
 
-  const bal = balances(input.accounts);
-  const lowCash = input.accounts.some((a) => a.type === "depository") && bal.cash < (input.lowBalance ?? 100);
+  const bal = balances(input.accounts, input.setAsideTotal ?? 0, input.extraCash ?? 0);
+  const lowCash = input.accounts.some((a) => a.type === "depository") && bal.spendable < (input.lowBalance ?? 100);
 
   const subject = `${usd(yTotal)} yesterday · ${usd(weekTotal, { cents: false })} this week · ${usd(month.spent, { cents: false })} in ${month.label}`;
 
@@ -169,8 +190,8 @@ export function buildDigest(input: DigestInput): Digest {
   }
   lines.push("");
   lines.push(
-    `MONEY: cash ${usd(bal.cash)}, cards owed ${usd(bal.creditOwed)}, net worth ${usd(bal.netWorth)}` +
-      (lowCash ? `  LOW CASH: under ${usd(input.lowBalance ?? 100)}` : ""),
+    `SPENDING MONEY: ${usd(bal.spendable)}${bal.creditOwed > 0 ? ` (after ${usd(bal.creditOwed)} on cards)` : ""}` +
+      (lowCash ? `  LOW: under ${usd(input.lowBalance ?? 100)}` : ""),
   );
   // Weekly check-in: asking about upcoming one-offs is what fixed underestimates in Howard et al. (2022).
   if (new Date(`${today}T12:00:00Z`).getUTCDay() === 1) {

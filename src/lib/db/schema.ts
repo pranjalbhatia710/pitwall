@@ -85,6 +85,19 @@ export const transactions = pgTable(
   (t) => [index("transactions_date_idx").on(t.date)],
 );
 
+/**
+ * Manual money lines.
+ * kind "set_aside": already spoken for (tuition, rent), subtracted from spending money.
+ * kind "extra": money your banks don't report (e.g. a savings vault), added to cash.
+ */
+export const setAsides = pgTable("set_asides", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").notNull().default("set_aside"),
+  name: text("name").notNull(),
+  amount: money("amount").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const budgets = pgTable("budgets", {
   category: text("category").primaryKey(),
   monthlyLimit: money("monthly_limit").notNull(),

@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { getAccounts, getItems } from "@/lib/queries";
+import { getAccounts, getItems, getSetAsides } from "@/lib/queries";
 import { balances } from "@/lib/analytics/digest";
 import { usd } from "@/lib/money";
 import { Empty, Section, Stat } from "@/components/charts";
 import { ConnectBank, SubmitButton, TestDigestButton } from "@/components/client";
-import { disconnectBank, logout, syncNow, toggleAccountHidden } from "../actions";
+import { addSetAside, disconnectBank, logout, removeSetAside, syncNow, toggleAccountHidden } from "../actions";
 
 export default function Page() {
   return (
@@ -17,18 +17,73 @@ export default function Page() {
 
 async function Accounts() {
   await connection();
-  const [items, accounts] = await Promise.all([getItems(), getAccounts()]);
-  const b = balances(accounts);
+  const [items, accounts, lines] = await Promise.all([getItems(), getAccounts(), getSetAsides()]);
+  const setAsides = lines.filter((l) => l.kind === "set_aside");
+  const extras = lines.filter((l) => l.kind === "extra");
+  const reserved = setAsides.reduce((s, x) => s + x.amount, 0);
+  const b = balances(accounts, reserved, extras.reduce((s, x) => s + x.amount, 0));
   const used = items.length;
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Cash" value={usd(b.cash, { cents: false })} />
-        <Stat label="Cards owed" value={usd(b.creditOwed, { cents: false })} />
-        <Stat label="Investments" value={usd(b.investments, { cents: false })} />
-        <Stat label="Net worth" value={usd(b.netWorth, { cents: false })} sub="cash + investments − cards − loans" />
+        <Stat label="Set aside" value={usd(b.setAside, { cents: false })} />
+        <Stat label="Spending money" value={usd(b.spendable, { cents: false })} sub="cash − set aside − cards" />
+        <Stat label="Net worth" value={usd(b.netWorth, { cents: false })} sub="everything, incl. investments" />
       </div>
+
+      <Section title="Set aside">
+        <p className="mb-3 text-sm text-ink-2">Money that&apos;s already spoken for. It&apos;s subtracted from your spending money, and rent and tuition payments never count as spending.</p>
+        {setAsides.length ? (
+          <ul className="mb-4 divide-y divide-[var(--hair)]">
+            {setAsides.map((x) => (
+              <li key={x.id} className="flex items-center justify-between py-2 text-sm">
+                <span className="font-semibold">{x.name}</span>
+                <span className="flex items-center gap-2">
+                  <span className="num">{usd(x.amount)}</span>
+                  <form action={removeSetAside}>
+                    <input type="hidden" name="id" value={x.id} />
+                    <SubmitButton className="btn text-xs" pendingText="…">Paid / remove</SubmitButton>
+                  </form>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <form action={addSetAside} className="flex flex-wrap gap-2">
+          <input type="hidden" name="kind" value="set_aside" />
+          <input className="input flex-1" name="name" placeholder="Tuition" required maxLength={60} />
+          <input className="input w-36" name="amount" type="number" min="1" step="0.01" placeholder="12000" required />
+          <SubmitButton pendingText="Adding…">Add</SubmitButton>
+        </form>
+      </Section>
+
+      <Section title="Other money">
+        <p className="mb-3 text-sm text-ink-2">Balances your banks don&apos;t report, like a savings vault. Added to your cash.</p>
+        {extras.length ? (
+          <ul className="mb-4 divide-y divide-[var(--hair)]">
+            {extras.map((x) => (
+              <li key={x.id} className="flex items-center justify-between py-2 text-sm">
+                <span className="font-semibold">{x.name}</span>
+                <span className="flex items-center gap-2">
+                  <span className="num">{usd(x.amount)}</span>
+                  <form action={removeSetAside}>
+                    <input type="hidden" name="id" value={x.id} />
+                    <SubmitButton className="btn text-xs" pendingText="…">Remove</SubmitButton>
+                  </form>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <form action={addSetAside} className="flex flex-wrap gap-2">
+          <input type="hidden" name="kind" value="extra" />
+          <input className="input flex-1" name="name" placeholder="Revolut savings, 4% APY" required maxLength={60} />
+          <input className="input w-36" name="amount" type="number" min="1" step="0.01" placeholder="550" required />
+          <SubmitButton pendingText="Adding…">Add</SubmitButton>
+        </form>
+      </Section>
 
       <Section title="Banks" action={<span className="text-xs text-ink-2">{used} of 10 free Plaid connections used</span>}>
         {items.length === 0 ? <Empty>No banks connected yet.</Empty> : null}

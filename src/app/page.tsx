@@ -25,8 +25,8 @@ async function Overview() {
   const [o, items] = await Promise.all([loadOverview(), getItems()]);
   if (!items.length) return <Onboarding />;
 
-  const { today, txns, accounts, budgets, subscriptions } = o;
-  const d = buildDigest({ today, txns, accounts, budgets, subscriptions });
+  const { today, txns, accounts, budgets, subscriptions, setAsides, setAsideTotal, extraCash } = o;
+  const d = buildDigest({ today, txns, accounts, budgets, subscriptions, setAsideTotal, extraCash });
   const y = d.data.yesterday;
   const monthTxns = spendingTxns(txns, startOfMonth(today), today);
   const cats = byCategory(monthTxns);
@@ -44,7 +44,9 @@ async function Overview() {
   const hero =
     y.total <= 0
       ? "No spending yesterday."
-      : `You spent ${usd(y.total)} yesterday, ${ratio > 1.25 ? "more than" : ratio < 0.75 ? "less than" : "about"} your usual ${usd(y.usualPerDay)}.`;
+      : y.usualPerDay > 0
+        ? `You spent ${usd(y.total)} yesterday, ${ratio > 1.25 ? "more than" : ratio < 0.75 ? "less than" : "about"} your usual ${usd(y.usualPerDay)}.`
+        : `You spent ${usd(y.total)} yesterday.`;
 
   return (
     <div className="space-y-5">
@@ -61,14 +63,18 @@ async function Overview() {
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Last 7 days" value={usd(d.data.week.total, { cents: false })} sub={d.data.week.usual ? `your usual week: ${usd(d.data.week.usual, { cents: false })}` : undefined} />
         <Stat label={`${d.data.month.label} so far`} value={usd(d.data.month.spent, { cents: false })} sub={`on pace for ${pace}`} />
-        <Stat label="Net worth" value={usd(d.data.balances.netWorth, { cents: false })} sub={`cash ${usd(d.data.balances.cash, { cents: false })} · cards ${usd(d.data.balances.creditOwed, { cents: false })}`} />
+        <Stat
+          label="Spending money"
+          value={usd(d.data.balances.spendable, { cents: false })}
+          sub={setAsides.length ? `after ${setAsides.map((x) => x.name.toLowerCase()).join(", ")} and cards` : <Link className="underline" href="/accounts">set aside tuition & rent</Link>}
+        />
       </div>
 
       <Section title="Last 30 days">
         <DailyBars days={days} usual={y.usualPerDay} />
       </Section>
 
-      <div className="grid gap-5 md:grid-cols-2">
+      <div className="grid items-start gap-5 md:grid-cols-2">
         <Section title={`Where it went in ${d.data.month.label}`}>
           <CategoryBars rows={cats.slice(0, 6)} total={spend(monthTxns)} />
         </Section>

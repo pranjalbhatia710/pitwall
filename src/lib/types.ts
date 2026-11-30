@@ -20,6 +20,8 @@ export type Txn = {
   excluded: boolean;
   tripId: number | null;
   logoUrl: string | null;
+  /** Set by markInternalTransfers: money moving between your own accounts. */
+  internal?: boolean;
 };
 
 export type Account = {
@@ -34,6 +36,8 @@ export type Account = {
   institution: string | null;
   hidden: boolean;
 };
+
+export type SetAside = { id: number; kind: "set_aside" | "extra"; name: string; amount: number };
 
 export type Budget = { category: string; monthlyLimit: number };
 

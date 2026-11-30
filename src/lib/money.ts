@@ -64,9 +64,19 @@ export function effectiveCategory(t: Txn): string {
   return t.category ?? "OTHER";
 }
 
+/** Rent and tuition are paid from money set aside for them: bills, not spending. */
+const FIXED_DETAILED = new Set(["RENT_AND_UTILITIES_RENT", "GENERAL_SERVICES_EDUCATION"]);
+const TUITION_RE = /\b(tuition|bursar)\b/i;
+
+export function isRentOrTuition(t: Pick<Txn, "name" | "merchant" | "categoryDetailed" | "categoryOverride">): boolean {
+  if (t.categoryOverride) return false;
+  return FIXED_DETAILED.has(t.categoryDetailed ?? "") || TUITION_RE.test(`${t.merchant ?? ""} ${t.name}`);
+}
+
 /** Does this transaction count toward spending totals? Refunds (negative) count and reduce the total. */
 export function countsAsSpending(t: Txn): boolean {
-  if (t.excluded) return false;
+  if (t.excluded || t.internal) return false;
+  if (isRentOrTuition(t)) return false;
   return !NOT_SPENDING.has(effectiveCategory(t));
 }
 
@@ -90,4 +100,50 @@ export function usd(n: number, opts: { cents?: boolean } = {}): string {
 
 export function displayName(t: Pick<Txn, "merchant" | "name">): string {
   return t.merchant || t.name;
+}
+
+const TRANSFER_WORDS = /\b(transfer|xfer|tfr|deposit from|withdrawal to|to savings|from savings|to checking|from checking)\b/i;
+
+/**
+ * Money moving between your own accounts isn't spending. Two signals:
+ * 1. Matching pair: the same amount leaves one connected account and arrives in another within 4 days.
+ * 2. A payment to yourself (OWNER_NAME), or a transfer that names one of your own banks.
+ */
+export function markInternalTransfers(txns: Txn[], opts: { ownerName?: string; ownBanks?: string[] } = {}): Txn[] {
+  const out = txns.map((t) => ({ ...t, internal: false }));
+  const owner = opts.ownerName?.trim().toLowerCase();
+  const banks = (opts.ownBanks ?? []).map((b) => b.toLowerCase().replace(/\s*\(.*\)\s*/g, "").trim()).filter((b) => b.length >= 4);
+
+  for (const t of out) {
+    const text = `${t.merchant ?? ""} ${t.name}`.toLowerCase();
+    if (owner && owner.length >= 5 && text.includes(owner)) t.internal = true;
+    else if (TRANSFER_WORDS.test(text) && banks.some((b) => text.includes(b))) t.internal = true;
+  }
+
+  const byAmount = new Map<string, Txn[]>();
+  for (const t of out) {
+    if (t.internal || t.pending) continue;
+    const k = Math.abs(t.amount).toFixed(2);
+    if (!byAmount.has(k)) byAmount.set(k, []);
+    byAmount.get(k)!.push(t);
+  }
+  for (const group of byAmount.values()) {
+    const outs = group.filter((t) => t.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
+    const ins = group.filter((t) => t.amount < 0).sort((a, b) => a.date.localeCompare(b.date));
+    for (const o of outs) {
+      const cat = o.category ?? "";
+      // Only plausible transfers: not card purchases at merchants.
+      if (!(cat.startsWith("TRANSFER") || isP2P(o) || TRANSFER_WORDS.test(`${o.merchant ?? ""} ${o.name}`) || cat === "" || cat === "OTHER")) continue;
+      const match = ins.find((i) => !i.internal && i.accountId !== o.accountId && Math.abs(daysApart(o.date, i.date)) <= 4);
+      if (match) {
+        o.internal = true;
+        match.internal = true;
+      }
+    }
+  }
+  return out;
+}
+
+function daysApart(a: string, b: string) {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }

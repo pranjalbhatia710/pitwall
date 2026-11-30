@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { txn } from "../test-helpers";
-import { countsAsSpending, effectiveCategory, spend } from "../money";
+import { countsAsSpending, effectiveCategory, markInternalTransfers, spend } from "../money";
 import { detectSubscriptions, merchantKey, upcomingRenewals } from "./subscriptions";
 import { budgetStatuses, monthToDate } from "./spending";
 import { detectTrips, tripSummary } from "./trips";
@@ -137,5 +137,58 @@ describe("digest", () => {
     expect(d.text).toContain("vs your usual week");
     expect(d.subject).toMatch(/^\$64\.00 yesterday/);
     expect(balances(accounts).netWorth).toBe(-190);
+  });
+});
+
+describe("rent, tuition and set-asides", () => {
+  it("never counts rent or tuition as spending", () => {
+    const rent = txn({ amount: 740, date: "2026-11-01", category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT", name: "SAMPLE APTS RENT" });
+    const tuition = txn({ amount: 12000, date: "2026-11-02", category: "OTHER", name: "UNIVERSITY BURSAR PAYMENT" });
+    const phone = txn({ amount: 40, date: "2026-11-03", category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_TELEPHONE" });
+    expect(spend([rent, tuition, phone])).toBe(40);
+  });
+
+  it("subtracts set-aside money and card balances from spending money", () => {
+    const accounts = [
+      { id: "c", name: "Checking", mask: "0001", type: "depository", subtype: "checking", current: 2000, available: 2000, creditLimit: null, institution: "Sample Bank", hidden: false },
+      { id: "s", name: "Savings", mask: "0002", type: "depository", subtype: "savings", current: 20000, available: 20000, creditLimit: null, institution: "Sample Bank", hidden: false },
+      { id: "cc", name: "Card", mask: "0003", type: "credit", subtype: "credit card", current: 300, available: null, creditLimit: 1000, institution: "Sample Bank", hidden: false },
+    ];
+    const b = balances(accounts, 12000 + 880);
+    expect(b.spendable).toBe(22000 - 17957 - 300);
+    expect(b.setAside).toBe(17957);
+  });
+});
+
+describe("spending report", () => {
+  it("compares with last month and writes plain insights", async () => {
+    const { buildReport, periodRange } = await import("./report");
+    const list = [
+      ...Array.from({ length: 6 }, (_, i) => txn({ amount: 14, date: addDays("2026-10-02", i * 3), merchant: "Burrito Place", category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_FAST_FOOD" })),
+      ...Array.from({ length: 9 }, (_, i) => txn({ amount: 13, date: addDays("2026-11-01", i), merchant: "Burrito Place", category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_FAST_FOOD" })),
+      txn({ amount: 30, date: "2026-11-04", merchant: "Grocer", category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_GROCERIES" }),
+      txn({ amount: 880, date: "2026-11-01", category: "RENT_AND_UTILITIES", categoryDetailed: "RENT_AND_UTILITIES_RENT" }),
+    ];
+    const r = buildReport(list, periodRange("month", "2026-11-20"));
+    expect(r.total).toBe(147);
+    expect(r.prevTotal).toBe(84);
+    expect(r.categories[0]).toMatchObject({ category: "FOOD_AND_DRINK", total: 147, prev: 84 });
+    expect(r.merchants[0]).toMatchObject({ name: "Burrito Place", count: 9 });
+    const text = r.insights.map((i) => `${i.stat} ${i.text}`).join(" | ");
+    expect(text).toContain("9 meals out");
+    expect(text).toContain("+$63 on food & drink");
+    expect(text).toContain("Burrito Place: 9 times this month");
+  });
+});
+
+describe("internal transfers", () => {
+  it("pairs money moving between your own accounts and ignores it", () => {
+    const outT = txn({ amount: 500, date: "2026-11-10", accountId: "chase", category: "TRANSFER_OUT", name: "Online Transfer to SoFi" });
+    const inT = txn({ amount: -500, date: "2026-11-11", accountId: "sofi", category: "TRANSFER_IN", name: "Deposit from Chase" });
+    const self = txn({ amount: 200, date: "2026-11-12", accountId: "chase", category: "TRANSFER_OUT", name: "Zelle payment to ALEX OWNER" });
+    const friend = txn({ amount: 20, date: "2026-11-12", accountId: "chase", category: "TRANSFER_OUT", name: "Zelle payment to SAM FRIEND" });
+    const marked = markInternalTransfers([outT, inT, self, friend], { ownerName: "Alex Owner", ownBanks: ["Chase", "SoFi"] });
+    expect(marked.map((t) => t.internal)).toEqual([true, true, true, false]);
+    expect(spend(marked)).toBe(20);
   });
 });
