@@ -109,6 +109,25 @@ const TRANSFER_WORDS = /\b(transfer|xfer|tfr|deposit from|withdrawal to|to savin
  * 1. Matching pair: the same amount leaves one connected account and arrives in another within 4 days.
  * 2. A payment to yourself (OWNER_NAME), or a transfer that names one of your own banks.
  */
+export function markRefunds(txns: Txn[]): Txn[] {
+  // A refund is money back from the same place for the same amount, within 120 days of the purchase.
+  const out = txns.map((t) => ({ ...t }));
+  const used = new Set<string>();
+  const refunds = out.filter((t) => t.amount < 0 && !t.internal).sort((a, b) => a.date.localeCompare(b.date));
+  for (const r of refunds) {
+    const name = displayName(r).toLowerCase();
+    const match = out
+      .filter((t) => !used.has(t.id) && t.amount > 0 && Math.abs(t.amount + r.amount) < 0.01 && displayName(t).toLowerCase() === name && t.date <= r.date && daysApart(t.date, r.date) <= 120)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (match) {
+      used.add(match.id);
+      match.refunded = true;
+      r.refunded = true;
+    }
+  }
+  return out;
+}
+
 export function markInternalTransfers(txns: Txn[], opts: { ownerName?: string; ownBanks?: string[] } = {}): Txn[] {
   const out = txns.map((t) => ({ ...t, internal: false }));
   const owner = opts.ownerName?.trim().toLowerCase();

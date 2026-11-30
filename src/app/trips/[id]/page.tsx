@@ -1,14 +1,14 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { getTrip } from "@/lib/queries";
+import { getTrip, getTripCosts } from "@/lib/queries";
 import { loadOverview } from "@/lib/overview";
 import { tripSummary } from "@/lib/analytics/trips";
 import { prettyDate } from "@/lib/dates";
 import { displayName, effectiveCategory, label, usd } from "@/lib/money";
 import { CategoryBars, Empty, Section, Stat } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
-import { deleteTrip, tagToTrip } from "../../actions";
+import { addTripCost, deleteTrip, removeTripCost, tagToTrip, updateTrip } from "../../actions";
 
 type P = Promise<{ id: string }>;
 
@@ -25,18 +25,33 @@ async function TripDetail({ params }: { params: P }) {
   const { id } = await params;
   const trip = await getTrip(Number(id));
   if (!trip) notFound();
-  const { today, txns } = await loadOverview();
-  const s = tripSummary(trip, txns, today);
+  const [{ today, txns }, costs] = await Promise.all([loadOverview(), getTripCosts(trip.id)]);
+  const s = tripSummary(trip, txns, today, costs);
+  const parts = [
+    s.duringTotal ? `${usd(s.duringTotal)} while away` : "",
+    s.taggedTotal ? `${usd(s.taggedTotal)} booked ahead` : "",
+    s.costsTotal ? `${usd(s.costsTotal)} paid outside your banks` : "",
+  ].filter(Boolean);
   const delta = s.after.perDay - s.before.perDay;
 
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{trip.name}</h1>
+          <h1 className="display text-3xl font-semibold tracking-tight">{trip.name}</h1>
           <p className="text-sm text-ink-2">
             {prettyDate(trip.startDate)}–{prettyDate(trip.endDate)} · {s.days} days
           </p>
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer text-xs font-bold underline">Edit name or dates</summary>
+            <form action={updateTrip} className="mt-2 flex flex-wrap items-center gap-2">
+              <input type="hidden" name="tripId" value={trip.id} />
+              <input className="input w-40" name="name" defaultValue={trip.name} maxLength={60} />
+              <input className="input" type="date" name="startDate" defaultValue={trip.startDate} required />
+              <input className="input" type="date" name="endDate" defaultValue={trip.endDate} required />
+              <SubmitButton pendingText="Saving…">Save</SubmitButton>
+            </form>
+          </details>
         </div>
         <form action={deleteTrip}>
           <input type="hidden" name="tripId" value={trip.id} />
@@ -45,7 +60,7 @@ async function TripDetail({ params }: { params: P }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Whole trip" value={usd(s.total)} sub={s.taggedTotal ? `${usd(s.duringTotal)} while away + ${usd(s.taggedTotal)} booked ahead` : "while away"} />
+        <Stat label="Whole trip" value={usd(s.total)} sub={parts.join(" + ") || "nothing yet"} />
         <Stat label="Per day" value={usd(s.perDay)} />
         <Stat label="2 weeks before" value={`${usd(s.before.perDay)}/day`} sub={`${usd(s.before.total)} total`} />
         <Stat
@@ -59,7 +74,7 @@ async function TripDetail({ params }: { params: P }) {
         <Section title="Trip by category">
           <CategoryBars rows={s.categories} total={s.total} />
         </Section>
-        <Section title="Booked before the trip?">
+        <Section title="Flights, hotels, anything booked ahead">
           {s.suggestions.length ? (
             <ul className="space-y-2 text-sm">
               {s.suggestions.map((t) => (
@@ -79,8 +94,38 @@ async function TripDetail({ params }: { params: P }) {
               ))}
             </ul>
           ) : (
-            <Empty>No travel-looking charges in the 45 days before. You can tag any charge from Transactions.</Empty>
+            <Empty>No travel-looking charges in the 60 days before. You can tag any charge from Spending.</Empty>
           )}
+          <div className="mt-5 border-t-2 border-dashed border-[var(--hair)] pt-4">
+            <h3 className="text-sm font-bold">Paid outside your banks?</h3>
+            <p className="mb-2 text-xs text-ink-2">A flight on a card you didn&apos;t connect, cash, or a friend who paid.</p>
+            {s.costs.length ? (
+              <ul className="mb-3 space-y-2 text-sm">
+                {s.costs.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {c.name} <span className="text-ink-2">· {prettyDate(c.date)}</span>
+                    </span>
+                    <span className="flex items-center gap-2">
+                      <span className="num">{usd(c.amount)}</span>
+                      <form action={removeTripCost}>
+                        <input type="hidden" name="id" value={c.id} />
+                        <input type="hidden" name="tripId" value={trip.id} />
+                        <SubmitButton className="btn text-xs">Remove</SubmitButton>
+                      </form>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <form action={addTripCost} className="flex flex-wrap gap-2">
+              <input type="hidden" name="tripId" value={trip.id} />
+              <input className="input min-w-0 flex-1" name="name" placeholder="Flight there" required maxLength={60} />
+              <input className="input w-28" name="amount" type="number" min="0.01" step="0.01" placeholder="114.00" required />
+              <input className="input" type="date" name="date" defaultValue={trip.startDate} required />
+              <SubmitButton pendingText="Adding…">Add</SubmitButton>
+            </form>
+          </div>
         </Section>
       </div>
 

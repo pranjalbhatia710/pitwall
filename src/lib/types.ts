@@ -22,7 +22,12 @@ export type Txn = {
   logoUrl: string | null;
   /** Set by markInternalTransfers: money moving between your own accounts. */
   internal?: boolean;
+  /** Set by markRefunds: a purchase that was later refunded in full (or that refund). */
+  refunded?: boolean;
 };
+
+/** A trip cost your banks never saw (paid by someone else, another card, cash). */
+export type TripCost = { id: number; tripId: number; name: string; amount: number; date: string };
 
 export type Account = {
   id: string;
@@ -37,7 +42,8 @@ export type Account = {
   hidden: boolean;
 };
 
-export type SetAside = { id: number; kind: "set_aside" | "extra"; name: string; amount: number };
+/** set_aside: one-time (tuition). monthly: kept aside every month (rent). extra: money banks don't report. */
+export type SetAside = { id: number; kind: "set_aside" | "monthly" | "extra"; name: string; amount: number };
 
 export type Budget = { category: string; monthlyLimit: number };
 

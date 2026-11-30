@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb, schema } from "@/lib/db";
 import { syncAll } from "@/lib/sync";
@@ -8,7 +9,8 @@ import { todayIn } from "@/lib/dates";
 /** Runs once a day (vercel.json). Vercel sends `Authorization: Bearer $CRON_SECRET`. */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  const h = (v: string) => createHash("sha256").update(v).digest();
+  if (!secret || secret.length < 16 || !timingSafeEqual(h(request.headers.get("authorization") ?? ""), h(`Bearer ${secret}`))) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 

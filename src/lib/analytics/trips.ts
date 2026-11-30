@@ -1,4 +1,4 @@
-import type { Trip, Txn } from "../types";
+import type { Trip, TripCost, Txn } from "../types";
 import { addDays, daysBetween, inRange } from "../dates";
 import { countsAsSpending, effectiveCategory, round2, spend } from "../money";
 import { byCategory } from "./spending";
@@ -12,6 +12,9 @@ export type TripSummary = {
   duringTotal: number;
   /** Booked before/after but tagged to the trip (flights, hotels). */
   taggedTotal: number;
+  /** Paid outside your banks (added by hand). */
+  costsTotal: number;
+  costs: TripCost[];
   categories: { category: string; total: number; count: number }[];
   txns: Txn[];
   before: { start: string; end: string; total: number; perDay: number };
@@ -22,7 +25,7 @@ export type TripSummary = {
 
 const WINDOW = 14;
 
-export function tripSummary(trip: Trip, txns: Txn[], today: string): TripSummary {
+export function tripSummary(trip: Trip, txns: Txn[], today: string, costs: TripCost[] = []): TripSummary {
   const days = daysBetween(trip.startDate, trip.endDate) + 1;
   const spendable = txns.filter(countsAsSpending);
 
@@ -44,11 +47,23 @@ export function tripSummary(trip: Trip, txns: Txn[], today: string): TripSummary
   const suggestions = spendable.filter(
     (t) =>
       t.tripId === null &&
-      inRange(t.date, addDays(trip.startDate, -45), bEnd) &&
+      t.amount > 0 &&
+      !t.refunded &&
+      inRange(t.date, addDays(trip.startDate, -60), bEnd) &&
       (effectiveCategory(t) === "TRAVEL" || /airline|airlines|frontier|united|delta|southwest|spirit|jetblue|american air|airbnb|hotel|expedia|booking\.com|cheapoair/i.test(`${t.merchant ?? ""} ${t.name}`)),
   );
 
-  const total = spend(tripTxns);
+  const costsTotal = round2(costs.reduce((s, c) => s + c.amount, 0));
+  const total = round2(spend(tripTxns) + costsTotal);
+  const categories = byCategory(tripTxns);
+  if (costsTotal > 0) {
+    const travel = categories.find((c) => c.category === "TRAVEL");
+    if (travel) {
+      travel.total = round2(travel.total + costsTotal);
+      travel.count += costs.length;
+    } else categories.push({ category: "TRAVEL", total: costsTotal, count: costs.length });
+    categories.sort((a, b) => b.total - a.total);
+  }
   return {
     trip,
     days,
@@ -56,7 +71,9 @@ export function tripSummary(trip: Trip, txns: Txn[], today: string): TripSummary
     perDay: round2(total / days),
     duringTotal: spend(during),
     taggedTotal: spend(tagged),
-    categories: byCategory(tripTxns),
+    costsTotal,
+    costs,
+    categories,
     txns: [...tripTxns].sort((a, b) => a.date.localeCompare(b.date)),
     before: { start: bStart, end: bEnd, total: beforeTotal, perDay: round2(beforeTotal / WINDOW) },
     after: {

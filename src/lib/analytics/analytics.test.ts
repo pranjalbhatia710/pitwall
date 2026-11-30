@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { txn } from "../test-helpers";
-import { countsAsSpending, effectiveCategory, markInternalTransfers, spend } from "../money";
+import { countsAsSpending, effectiveCategory, markInternalTransfers, markRefunds, spend } from "../money";
 import { detectSubscriptions, merchantKey, upcomingRenewals } from "./subscriptions";
 import { budgetStatuses, monthToDate } from "./spending";
 import { detectTrips, tripSummary } from "./trips";
 import { balances, buildDigest } from "./digest";
 import { addDays, addMonths } from "../dates";
+import { buildReport, periodRange } from "./report";
 
 describe("spending rules", () => {
   it("ignores card payments, own transfers and paychecks but counts refunds", () => {
@@ -162,7 +163,7 @@ describe("rent, tuition and set-asides", () => {
 
 describe("spending report", () => {
   it("compares with last month and writes plain insights", async () => {
-    const { buildReport, periodRange } = await import("./report");
+
     const list = [
       ...Array.from({ length: 6 }, (_, i) => txn({ amount: 14, date: addDays("2026-10-02", i * 3), merchant: "Burrito Place", category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_FAST_FOOD" })),
       ...Array.from({ length: 9 }, (_, i) => txn({ amount: 13, date: addDays("2026-11-01", i), merchant: "Burrito Place", category: "FOOD_AND_DRINK", categoryDetailed: "FOOD_AND_DRINK_FAST_FOOD" })),
@@ -190,5 +191,27 @@ describe("internal transfers", () => {
     const marked = markInternalTransfers([outT, inT, self, friend], { ownerName: "Alex Owner", ownBanks: ["Chase", "SoFi"] });
     expect(marked.map((t) => t.internal)).toEqual([true, true, true, false]);
     expect(spend(marked)).toBe(20);
+  });
+});
+
+describe("refunds and trip costs", () => {
+  it("pairs a purchase with its full refund and keeps it out of top places", () => {
+    const buy = txn({ amount: 900, date: "2026-10-04", category: "TRAVEL", merchant: "Sample Air", name: "SAMPLE AIR" });
+    const back = txn({ amount: -900, date: "2026-10-30", category: "TRAVEL", merchant: "Sample Air", name: "SAMPLE AIR" });
+    const other = txn({ amount: 120, date: "2026-10-10", category: "TRAVEL", merchant: "Sample Hotel", name: "SAMPLE HOTEL" });
+    const marked = markRefunds([buy, back, other]);
+    expect(marked.map((t) => !!t.refunded)).toEqual([true, true, false]);
+    const r = buildReport(marked, periodRange("month", "2026-10-31"));
+    expect(r.merchants.map((m) => m.name)).toEqual(["Sample Hotel"]);
+    expect(r.insights.some((i) => i.text.includes("Sample Air"))).toBe(false);
+  });
+
+  it("adds costs paid outside your banks to the trip total", () => {
+    const trip = { id: 7, name: "Beach", startDate: "2026-11-23", endDate: "2026-11-27" };
+    const meal = txn({ amount: 20, date: "2026-11-24", category: "FOOD_AND_DRINK" });
+    const s = tripSummary(trip, [meal], "2026-11-30", [{ id: 1, tripId: 7, name: "Flight there", amount: 114, date: "2026-11-23" }]);
+    expect(s.total).toBe(134);
+    expect(s.costsTotal).toBe(114);
+    expect(s.categories[0]).toMatchObject({ category: "TRAVEL", total: 114 });
   });
 });

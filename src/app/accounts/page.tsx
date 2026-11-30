@@ -5,7 +5,7 @@ import { balances } from "@/lib/analytics/digest";
 import { usd } from "@/lib/money";
 import { Empty, Section, Stat } from "@/components/charts";
 import { ConnectBank, SubmitButton, TestDigestButton } from "@/components/client";
-import { addSetAside, disconnectBank, logout, removeSetAside, syncNow, toggleAccountHidden } from "../actions";
+import { addSetAside, disconnectBank, logout, removeSetAside, setSetAsideKind, syncNow, toggleAccountHidden } from "../actions";
 
 export default function Page() {
   return (
@@ -18,7 +18,7 @@ export default function Page() {
 async function Accounts() {
   await connection();
   const [items, accounts, lines] = await Promise.all([getItems(), getAccounts(), getSetAsides()]);
-  const setAsides = lines.filter((l) => l.kind === "set_aside");
+  const setAsides = lines.filter((l) => l.kind !== "extra");
   const extras = lines.filter((l) => l.kind === "extra");
   const reserved = setAsides.reduce((s, x) => s + x.amount, 0);
   const b = balances(accounts, reserved, extras.reduce((s, x) => s + x.amount, 0));
@@ -34,17 +34,28 @@ async function Accounts() {
       </div>
 
       <Section title="Set aside">
-        <p className="mb-3 text-sm text-ink-2">Money that&apos;s already spoken for. It&apos;s subtracted from your spending money, and rent and tuition payments never count as spending.</p>
+        <p className="mb-3 text-sm text-ink-2">Money that&apos;s already spoken for, like tuition or next month&apos;s rent. It comes off your spending money, and rent and tuition payments never count as spending.</p>
         {setAsides.length ? (
           <ul className="mb-4 divide-y divide-[var(--hair)]">
             {setAsides.map((x) => (
-              <li key={x.id} className="flex items-center justify-between py-2 text-sm">
-                <span className="font-semibold">{x.name}</span>
+              <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <span>
+                  <span className="font-semibold">{x.name}</span>
+                  <span className="ml-2 text-xs text-ink-2">{x.kind === "monthly" ? "kept aside every month" : "one-time"}</span>
+                </span>
                 <span className="flex items-center gap-2">
-                  <span className="num">{usd(x.amount)}</span>
+                  <span className="num">
+                    {usd(x.amount)}
+                    {x.kind === "monthly" ? <span className="text-ink-2">/mo</span> : null}
+                  </span>
+                  <form action={setSetAsideKind}>
+                    <input type="hidden" name="id" value={x.id} />
+                    <input type="hidden" name="kind" value={x.kind === "monthly" ? "set_aside" : "monthly"} />
+                    <SubmitButton className="btn text-xs" pendingText="…">{x.kind === "monthly" ? "Make one-time" : "Make monthly"}</SubmitButton>
+                  </form>
                   <form action={removeSetAside}>
                     <input type="hidden" name="id" value={x.id} />
-                    <SubmitButton className="btn text-xs" pendingText="…">Paid / remove</SubmitButton>
+                    <SubmitButton className="btn text-xs" pendingText="…">{x.kind === "monthly" ? "Remove" : "Paid / remove"}</SubmitButton>
                   </form>
                 </span>
               </li>
@@ -52,9 +63,12 @@ async function Accounts() {
           </ul>
         ) : null}
         <form action={addSetAside} className="flex flex-wrap gap-2">
-          <input type="hidden" name="kind" value="set_aside" />
           <input className="input flex-1" name="name" placeholder="Tuition" required maxLength={60} />
           <input className="input w-36" name="amount" type="number" min="1" step="0.01" placeholder="12000" required />
+          <select className="input" name="kind" defaultValue="set_aside">
+            <option value="set_aside">One-time</option>
+            <option value="monthly">Every month</option>
+          </select>
           <SubmitButton pendingText="Adding…">Add</SubmitButton>
         </form>
       </Section>

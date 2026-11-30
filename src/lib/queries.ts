@@ -1,9 +1,9 @@
 import "server-only";
 import { asc, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "./db";
-import type { Account, Budget, SetAside, SubscriptionOverride, Trip, Txn } from "./types";
+import type { Account, Budget, SetAside, SubscriptionOverride, Trip, TripCost, Txn } from "./types";
 
-const { transactions, accounts, plaidItems, budgets, trips, subscriptionOverrides, setAsides } = schema;
+const { transactions, accounts, plaidItems, budgets, trips, subscriptionOverrides, setAsides, tripCosts } = schema;
 
 export async function getTxns(sinceDate: string): Promise<Txn[]> {
   const rows = await getDb()
@@ -82,5 +82,10 @@ export async function getSubscriptionOverrides(): Promise<(SubscriptionOverride 
 
 export async function getSetAsides(): Promise<SetAside[]> {
   const rows = await getDb().select().from(setAsides).orderBy(asc(setAsides.id));
-  return rows.map((r) => ({ id: r.id, kind: r.kind === "extra" ? "extra" : "set_aside", name: r.name, amount: r.amount }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind === "extra" || r.kind === "monthly" ? r.kind : "set_aside", name: r.name, amount: r.amount }));
+}
+
+export async function getTripCosts(tripId: number): Promise<TripCost[]> {
+  const rows = await getDb().select().from(tripCosts).where(eq(tripCosts.tripId, tripId)).orderBy(asc(tripCosts.date));
+  return rows.map((r) => ({ id: r.id, tripId: r.tripId, name: r.name, amount: r.amount, date: r.date }));
 }

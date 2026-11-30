@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { hasSession } from "@/lib/auth";
 import { createLinkToken, plaidErrorInfo } from "@/lib/plaid";
 import { accessTokenFor } from "@/lib/sync";
 import { assertCanEncrypt } from "@/lib/crypto";
 
 /** POST {} → new bank. POST { itemId } → reconnect an existing bank (update mode). */
 export async function POST(request: NextRequest) {
+  if (!(await hasSession())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   try {
     // Fail before Plaid opens, so a bank login is never wasted on a misconfigured app.
     assertCanEncrypt();

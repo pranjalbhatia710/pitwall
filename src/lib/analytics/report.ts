@@ -78,14 +78,16 @@ export function buildReport(txns: Txn[], range: Range): Report {
     .sort((a, b) => b.total - a.total);
 
   const merchMap = new Map<string, { total: number; count: number }>();
-  for (const t of cur.filter((t) => t.amount > 0)) {
+  // Net of refunds: a flight bought and refunded isn't a top place.
+  for (const t of cur) {
     const m = merchMap.get(displayName(t)) ?? { total: 0, count: 0 };
     m.total += t.amount;
-    m.count += 1;
+    if (t.amount > 0 && !t.refunded) m.count += 1;
     merchMap.set(displayName(t), m);
   }
   const merchants = [...merchMap.entries()]
     .map(([name, v]) => ({ name, total: round2(v.total), count: v.count }))
+    .filter((m) => m.total > 0.004 && m.count > 0)
     .sort((a, b) => b.total - a.total)
     .slice(0, 8);
 
@@ -101,8 +103,8 @@ export function buildReport(txns: Txn[], range: Range): Report {
       stat: kept >= 0 ? `${Math.round((kept / income) * 100)}% kept` : `${usd(-kept, { cents: false })} over`,
       text:
         kept >= 0
-          ? `${usd(income, { cents: false })} came in, you spent ${usd(total, { cents: false })}.`
-          : `You spent more than came in (${usd(income, { cents: false })} in, ${usd(total, { cents: false })} out).`,
+          ? `of your paychecks (${usd(income, { cents: false })} in, ${usd(total, { cents: false })} spent).`
+          : `spent beyond your paychecks: ${usd(income, { cents: false })} in, ${usd(total, { cents: false })} out. Savings covered the rest.`,
     });
   }
 
@@ -184,7 +186,7 @@ export function buildReport(txns: Txn[], range: Range): Report {
   });
   if (total > 0 && sum(weekend) / total >= 0.45) insights.push({ stat: `${Math.round((sum(weekend) / total) * 100)}%`, text: `of your spending happened on weekends.` });
 
-  const biggest = [...cur].sort((a, b) => b.amount - a.amount)[0];
+  const biggest = cur.filter((t) => !t.refunded).sort((a, b) => b.amount - a.amount)[0];
   if (biggest && biggest.amount >= 50) insights.push({ stat: usd(biggest.amount, { cents: false }), text: `biggest purchase: ${displayName(biggest)} on ${prettyDate(biggest.date)}.`, href: { q: displayName(biggest) } });
 
   return { range, total, prevTotal, count: cur.length, categories, merchants, insights: insights.slice(0, 6) };

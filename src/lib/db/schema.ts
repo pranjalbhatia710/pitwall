@@ -114,3 +114,21 @@ export const digestLog = pgTable("digest_log", {
   subject: text("subject").notNull(),
   sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Trip costs paid outside the connected banks (a friend's card, cash, a card you didn't connect). */
+export const tripCosts = pgTable("trip_costs", {
+  id: serial("id").primaryKey(),
+  tripId: integer("trip_id")
+    .notNull()
+    .references(() => trips.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  amount: money("amount").notNull(),
+  date: date("date").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Failed password attempts, for a simple lockout (5 wrong tries in 15 minutes). */
+export const loginAttempts = pgTable("login_attempts", {
+  id: serial("id").primaryKey(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -1,7 +1,7 @@
 import "server-only";
 import { addDays, todayIn } from "./dates";
 import { getAccounts, getBudgets, getItems, getSetAsides, getSubscriptionOverrides, getTxns } from "./queries";
-import { markInternalTransfers } from "./money";
+import { markInternalTransfers, markRefunds } from "./money";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
 import { buildDigest } from "./analytics/digest";
 
@@ -16,11 +16,13 @@ export async function loadOverview() {
     getSetAsides(),
     getItems(),
   ]);
-  const txns = markInternalTransfers(rawTxns, {
-    ownerName: process.env.OWNER_NAME,
-    ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
-  });
-  const setAsides = lines.filter((l) => l.kind === "set_aside");
+  const txns = markRefunds(
+    markInternalTransfers(rawTxns, {
+      ownerName: process.env.OWNER_NAME,
+      ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
+    }),
+  );
+  const setAsides = lines.filter((l) => l.kind !== "extra");
   const extras = lines.filter((l) => l.kind === "extra");
   const cancelledAt = new Map(overrides.filter((o) => o.status === "cancelled").map((o) => [o.merchantKey, o.updatedAt.toISOString().slice(0, 10)]));
   const subscriptions = flagChargedAfterCancel(detectSubscriptions(txns, today, overrides), cancelledAt);
@@ -42,8 +44,10 @@ export async function makeDigest() {
 /** Transactions with internal transfers marked, for pages that don't need the full overview. */
 export async function getMarkedTxns(since: string) {
   const [raw, items] = await Promise.all([getTxns(since), getItems()]);
-  return markInternalTransfers(raw, {
-    ownerName: process.env.OWNER_NAME,
-    ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
-  });
+  return markRefunds(
+    markInternalTransfers(raw, {
+      ownerName: process.env.OWNER_NAME,
+      ownBanks: items.map((i) => i.institutionName ?? "").filter(Boolean),
+    }),
+  );
 }

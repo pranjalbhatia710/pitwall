@@ -15,6 +15,13 @@
       "when": 1796014929526,
       "tag": "0001_money_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796015603241,
+      "tag": "0002_trip_costs_login",
+      "breakpoints": true
     }
   ]
 }

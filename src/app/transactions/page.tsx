@@ -40,14 +40,15 @@ async function Spending({ searchParams }: { searchParams: SP }) {
   const key: PeriodKey = sp.p === "last" || sp.p === "90" ? sp.p : "month";
   const today = todayIn();
   const range = periodRange(key, today);
-  const [all, trips] = await Promise.all([getMarkedTxns(addDays(range.prevStart, -95)), getTrips()]);
+  const q = (sp.q ?? "").toLowerCase().trim().slice(0, 80);
+  // A search looks through everything synced (up to two years), not just this period.
+  const [all, trips] = await Promise.all([getMarkedTxns(q ? addDays(today, -730) : addDays(range.prevStart, -95)), getTrips()]);
   const r = buildReport(all, range);
   const max = Math.max(1, ...r.categories.map((c) => c.total));
 
-  const q = (sp.q ?? "").toLowerCase().trim();
   const list = all.filter(
     (t) =>
-      inRange(t.date, range.start, range.end) &&
+      (q ? true : inRange(t.date, range.start, range.end)) &&
       (!q || `${t.name} ${t.merchant ?? ""}`.toLowerCase().includes(q)) &&
       (!sp.cat || effectiveCategory(t) === sp.cat),
   );
@@ -170,7 +171,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
 
       <div id="list" className="flex flex-wrap items-center justify-between gap-2 pt-2">
         <h2 className="display text-2xl font-semibold">
-          {sp.cat ? label(sp.cat) : q ? `“${sp.q}”` : "Every charge"}
+          {sp.cat ? label(sp.cat) : q ? `“${sp.q}” in the last 2 years` : "Every charge"}
           {sp.cat || q ? (
             <Link href={href({ cat: null }) + "#list"} className="ml-2 align-middle text-xs font-bold text-ink-2 underline">
               clear
@@ -206,6 +207,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
                           <span className="block truncate text-xs text-ink-2">
                             {label(effectiveCategory(t))}
                             {t.pending ? " · pending" : ""}
+                            {t.refunded ? (t.amount > 0 ? " · refunded" : " · refund") : ""}
                             {!counted ? ` · ${t.internal ? "between your accounts" : isRentOrTuition(t) ? "rent/tuition" : "not counted"}` : ""}
                           </span>
                         </span>
