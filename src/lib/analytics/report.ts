@@ -116,7 +116,7 @@ export function buildReport(txns: Txn[], range: Range): Report {
     const spent = sum(out);
     insights.push({
       stat: `${out.length} meals out`,
-      text: `${usd(spent, { cents: false })}, about ${usd(spent / out.length)} each.` + (groceries > 0 ? ` Groceries: ${usd(groceries, { cents: false })}.` : ` No groceries.`),
+      text: `${usd(spent, { cents: false })}, about ${usd(spent / out.length, { cents: false })} each.` + (groceries > 0 ? ` Groceries: ${usd(groceries, { cents: false })}.` : ` No groceries.`),
       href: { cat: "FOOD_AND_DRINK" },
     });
   }
@@ -126,7 +126,7 @@ export function buildReport(txns: Txn[], range: Range): Report {
   const paid = sum(p2p.filter((t) => t.amount > 0));
   const back = -sum(p2p.filter((t) => t.amount < 0));
   if (paid >= 20 && back >= 5) {
-    const net = paid - back;
+    const net = Math.round(paid) - Math.round(back);
     insights.push(
       net >= 0
         ? { stat: usd(net, { cents: false }), text: `to friends after paybacks: paid ${usd(paid, { cents: false })}, got ${usd(back, { cents: false })}.`, href: { cat: "P2P" } }

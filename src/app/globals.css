@@ -135,7 +135,7 @@ summary::-webkit-details-marker { display: none; }
 .main-pad { padding-bottom: calc(58px + env(safe-area-inset-bottom) + 28px); }
 @media (min-width: 640px) { .main-pad { padding-bottom: 80px; } .tabbar { display: none; } }
 @media (display-mode: standalone) { .topnav { padding-top: max(20px, env(safe-area-inset-top)); } }
-@media (max-width: 639px) { .input { font-size: 16px; } }
+@media (max-width: 639px) { .input { font-size: 16px; min-height: 44px; } .btn { min-height: 44px; } }
 
 /* ---------- motion: warm, small, and only when the system allows it ---------- */
 .grow-x { transform-origin: left center; }
@@ -164,3 +164,33 @@ summary::-webkit-details-marker { display: none; }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(.1); } }
 @keyframes hop { 40% { transform: translateY(-6px); } }
 @keyframes wave { 50% { transform: scaleY(1.35); } }
+
+/* ---------- Home: the speech bubble ---------- */
+.bubble {
+  position: relative;
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: 26px;
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 20px 22px 22px;
+}
+.bubble::before {
+  /* the tail, pointing up at Tally */
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  background: var(--surface);
+  border-left: 2px solid var(--ink);
+  border-top: 2px solid var(--ink);
+  border-top-left-radius: 5px;
+  transform: translateX(-50%) rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recap-pop { transform-origin: 50% 0; animation: bubble-in 420ms var(--ease-pop) 450ms both; }
+  .recap-line { animation: line-in 360ms var(--ease-out) both; animation-delay: calc(700ms + var(--i, 0) * 260ms); }
+}
+@keyframes bubble-in { from { opacity: 0; transform: translateY(-6px) scale(.86); } }
+@keyframes line-in { from { opacity: 0; transform: translateY(6px); } }

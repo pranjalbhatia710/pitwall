@@ -29,7 +29,9 @@ async function Budgets() {
 
   return (
     <div className="space-y-5">
-      <PageTitle sub="A monthly limit per category, shown as your pace.">Budgets</PageTitle>
+      <PageTitle sub="A monthly limit per category, shown as your pace.">
+        {rows.length ? `${rows.filter((r) => r.state === "over").length} of ${rows.length} budgets past the limit.` : "No budgets yet."}
+      </PageTitle>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[1fr_320px]">
       <Section title="This month">
         {rows.length ? (
@@ -53,7 +55,7 @@ async function Budgets() {
 
       <Section title="Set a monthly budget">
         <form action={saveBudget} className="space-y-2">
-          <select className="input w-full" name="category" required>
+          <select className="input w-full" name="category" required aria-label="Category">
             {SPENDING_CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {label(c)}
@@ -61,7 +63,7 @@ async function Budgets() {
               </option>
             ))}
           </select>
-          <input className="input w-full" name="limit" type="number" min="1" step="1" placeholder="Monthly limit, e.g. 250" required />
+          <input className="input w-full" name="limit" type="number" min="1" step="1" placeholder="Monthly limit, e.g. 250" required aria-label="Monthly limit" />
           <SubmitButton className="btn btn-primary w-full justify-center" pendingText="Saving…">
             Save budget
           </SubmitButton>

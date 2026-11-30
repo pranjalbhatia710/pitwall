@@ -36,7 +36,7 @@ async function Accounts() {
 
   return (
     <div className="space-y-5">
-      <PageTitle sub="Cash, minus what's set aside, minus what's on your cards.">You have {usd(b.spendable, { cents: false })} to spend.</PageTitle>
+      <PageTitle sub="Spending money: cash, minus what's set aside, minus what's on your cards.">You have {usd(b.spendable, { cents: false })} to spend.</PageTitle>
 
       <StatStrip
         items={[
@@ -71,8 +71,8 @@ async function Accounts() {
           </ul>
         ) : null}
         <form action={addSetAside} className="flex flex-wrap gap-2">
-          <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Tuition" required maxLength={60} />
-          <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="12000" required />
+          <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Tuition" required maxLength={60} aria-label="What it's for" />
+          <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="12000" required aria-label="Amount" />
           <select className="input" name="kind" defaultValue="set_aside" aria-label="How often">
             <option value="set_aside">One-time</option>
             <option value="monthly">Every month</option>
@@ -101,8 +101,8 @@ async function Accounts() {
         ) : null}
         <form action={addSetAside} className="flex flex-wrap gap-2">
           <input type="hidden" name="kind" value="extra" />
-          <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Savings vault, 4% APY" required maxLength={60} />
-          <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="500" required />
+          <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Savings vault, 4% APY" required maxLength={60} aria-label="Where it is" />
+          <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="500" required aria-label="Amount" />
           <SubmitButton pendingText="Adding…">Add</SubmitButton>
         </form>
       </Section>
@@ -143,7 +143,7 @@ async function Accounts() {
                         {a.name} {a.mask ? <span className="text-ink-2">··{a.mask}</span> : null} <span className="text-xs text-ink-2">{a.subtype ?? a.type}</span>
                       </span>
                       <span className="flex items-center gap-2">
-                        <span className="num">{usd(a.current ?? 0)}</span>
+                        <span className="num">{usd((a.type === "depository" ? (a.available ?? a.current) : a.current) ?? 0)}</span>
                         <form action={toggleAccountHidden}>
                           <input type="hidden" name="accountId" value={a.id} />
                           <input type="hidden" name="hidden" value={String(a.hidden)} />

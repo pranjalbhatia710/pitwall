@@ -8,7 +8,7 @@ import type { Mood } from "./Tally";
  * The flat SVG Tally is rendered underneath by the server; this canvas fades in over it once WebGL is ready,
  * and never loads at all when the system asks for reduced motion or WebGL isn't available.
  */
-export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; crest: [number, number, number]; size?: number; children: React.ReactNode }) {
+export function Tally3D({ mood, crest, size = 120, cheer = false, children }: { mood: Mood; crest: [number, number, number]; size?: number; cheer?: boolean; children: React.ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
 
@@ -75,7 +75,7 @@ export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; cre
       const shellGeo = new THREE.LatheGeometry(pts, 48);
       const shell = new THREE.Mesh(shellGeo, toon(SUN));
       const shellLine = new THREE.Mesh(shellGeo, outline);
-      shellLine.scale.setScalar(1.045);
+      shellLine.scale.setScalar(1.08);
       body.add(shell, shellLine);
 
       // Face sits on the front of the body.
@@ -162,7 +162,14 @@ export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; cre
       const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
       io.observe(el);
 
-      const t0 = performance.now() / 1000;
+      // The entrance plays once per visit to the app, not on every return to Home.
+      let seen = false;
+      try {
+        seen = sessionStorage.getItem("pw:tally-in") === "1";
+        sessionStorage.setItem("pw:tally-in", "1");
+      } catch {}
+      const t0 = performance.now() / 1000 - (seen ? 3 : 0);
+      let last = 0;
       let raf = 0;
       const ease = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
       const pop = (x: number) => {
@@ -174,6 +181,9 @@ export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; cre
         raf = requestAnimationFrame(frame);
         if (!visible || document.hidden) return;
         const now = performance.now() / 1000;
+        // ~30fps is plenty for a breathing blob, and kinder to the battery.
+        if (now - last < 1 / 32) return;
+        last = now;
         const t = now - t0;
         // Breathe, sway, follow the pointer.
         const breath = Math.sin(t * (mood === "rest" ? 1.2 : 1.8)) * 0.025;
@@ -183,7 +193,12 @@ export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; cre
         // Entrance: rise in, then the crest bars grow one by one.
         const enter = ease(t / 0.6);
         let y = -0.4 * (1 - enter);
-        bars.forEach((b, i) => (b.scale.y = Math.max(0.001, pop((t - 0.35 - i * 0.1) / 0.5))));
+        bars.forEach((b, i) => {
+          let s = Math.max(0.001, pop((t - 0.35 - i * 0.1) / 0.5));
+          // Monday cheer: the crest waves once when last week stayed under the aim.
+          if (cheer) s *= 1 + 0.35 * Math.max(0, Math.sin(Math.min(1, Math.max(0, (t - 1.2 - i * 0.12) / 0.5)) * Math.PI));
+          b.scale.y = s;
+        });
         // "Oh, noticed": one hop when spending ran high.
         if (mood === "alert") y += Math.max(0, Math.sin(Math.min(1, Math.max(0, (t - 0.8) / 0.45)) * Math.PI)) * 0.25;
         // Tap reaction.
@@ -210,8 +225,12 @@ export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; cre
         scene.traverse((o) => {
           const m = o as InstanceType<typeof THREE.Mesh>;
           if (m.geometry) m.geometry.dispose();
+          const mat = m.material as { dispose?: () => void } | { dispose?: () => void }[] | undefined;
+          if (Array.isArray(mat)) mat.forEach((x) => x.dispose?.());
+          else mat?.dispose?.();
         });
         gradient.dispose();
+        renderer.forceContextLoss();
         renderer.dispose();
         renderer.domElement.remove();
       };
@@ -220,9 +239,10 @@ export function Tally3D({ mood, crest, size = 120, children }: { mood: Mood; cre
     return () => {
       disposed = true;
       cleanup();
+      setReady(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mood, crest.join(","), size]);
+  }, [mood, crest.join(","), size, cheer]);
 
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>

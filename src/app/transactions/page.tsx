@@ -10,6 +10,7 @@ import { buildReport, periodRange, type PeriodKey } from "@/lib/analytics/report
 import type { Txn } from "@/lib/types";
 import { Avatar, CategoryBars, ChargeLine, Empty, NotCounted, PageTitle, Section } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
+import { ThisWeek } from "@/components/ThisWeek";
 import { tagToTrip, updateTransaction } from "../actions";
 
 type SP = Promise<{ p?: string; cat?: string; q?: string }>;
@@ -95,6 +96,12 @@ async function Spending({ searchParams }: { searchParams: SP }) {
         ))}
       </nav>
 
+      {key === "month" && !sp.cat && !q ? (
+        <Suspense fallback={null}>
+          <ThisWeek />
+        </Suspense>
+      ) : null}
+
       {r.insights.length ? (
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {r.insights.map((i) => {
@@ -103,7 +110,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
               <>
                 <div className="display num text-2xl font-semibold leading-tight">{i.stat}</div>
                 <p className="mt-1 text-sm text-ink-2">{i.text}</p>
-                {link ? <span className="mt-2 inline-block text-xs font-bold underline">See charges</span> : null}
+                {link ? <span className="mt-1 inline-block py-2 text-xs font-bold underline">See charges</span> : null}
               </>
             );
             const cls = "card block p-4";
@@ -170,7 +177,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
         <h2 className="display text-2xl font-semibold">
           {sp.cat ? label(sp.cat) : q ? `“${sp.q}” in the last 2 years` : "Every charge"}
           {sp.cat || q ? (
-            <Link href={href({ cat: null }) + "#list"} className="ml-2 align-middle text-xs font-bold text-ink-2 underline">
+            <Link href={href({ cat: null }) + "#list"} className="ml-2 inline-block py-2 align-middle text-xs font-bold text-ink-2 underline">
               clear
             </Link>
           ) : null}
@@ -178,7 +185,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
         <form className="flex gap-2">
           {key !== "month" ? <input type="hidden" name="p" value={key} /> : null}
           {sp.cat ? <input type="hidden" name="cat" value={sp.cat} /> : null}
-          <input className="input w-52" name="q" type="search" placeholder="Search a place or note…" defaultValue={sp.q} maxLength={80} />
+          <input className="input w-52" name="q" type="search" placeholder="Search a place or note…" defaultValue={sp.q} maxLength={80} aria-label="Search charges" />
         </form>
       </div>
 
@@ -190,7 +197,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
             <section key={day}>
               <div className="mb-1.5 flex items-baseline justify-between px-1 text-xs font-bold uppercase tracking-wide text-ink-2">
                 <span>{dayLabel(day, today)}</span>
-                <span className="num">{dayTotal > 0 ? usd(dayTotal) : ""}</span>
+                <span className="num">{dayTotal > 0 ? usd(dayTotal, { cents: true }) : ""}</span>
               </div>
               <div className="card divide-y divide-[var(--hair)]">
                 {txns.map((t) => {
@@ -202,7 +209,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
                       <div className="mt-3 flex flex-wrap items-end gap-3 pl-11 text-sm">
                         <form action={updateTransaction} className="flex flex-wrap items-center gap-2">
                           <input type="hidden" name="txnId" value={t.id} />
-                          <select className="input" name="category" defaultValue={t.categoryOverride ?? ""}>
+                          <select className="input" name="category" defaultValue={t.categoryOverride ?? ""} aria-label="Category">
                             <option value="">Auto: {label(t.category)}</option>
                             {Object.keys(CATEGORY_LABELS).map((c) => (
                               <option key={c} value={c}>
@@ -210,7 +217,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
                               </option>
                             ))}
                           </select>
-                          <input className="input w-56" name="note" placeholder="Note, e.g. flight to Florida" defaultValue={t.note ?? ""} maxLength={80} />
+                          <input className="input w-56" name="note" placeholder="Note, e.g. flight to Florida" defaultValue={t.note ?? ""} maxLength={80} aria-label="Note" />
                           <label className="flex items-center gap-1.5 text-ink-2">
                             <input type="checkbox" name="excluded" defaultChecked={t.excluded} /> Not counted
                           </label>
@@ -219,7 +226,7 @@ async function Spending({ searchParams }: { searchParams: SP }) {
                         {trips.length ? (
                           <form action={tagToTrip} className="flex items-center gap-2">
                             <input type="hidden" name="txnId" value={t.id} />
-                            <select className="input" name="tripId" defaultValue={t.tripId ?? ""}>
+                            <select className="input" name="tripId" defaultValue={t.tripId ?? ""} aria-label="Trip">
                               <option value="">No trip</option>
                               {trips.map((tr) => (
                                 <option key={tr.id} value={tr.id}>

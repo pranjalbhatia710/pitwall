@@ -38,7 +38,7 @@ export function CountUp({ id, value, cents = false }: { id: string; value: numbe
     return () => cancelAnimationFrame(raf);
   }, [id, value, cents]);
   return (
-    <span ref={ref} className="num inline-block" style={{ minWidth: `${final.length}ch` }}>
+    <span ref={ref} className="num">
       {final}
     </span>
   );

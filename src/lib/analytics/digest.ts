@@ -138,7 +138,10 @@ export function buildDigest(input: DigestInput): Digest {
   const bal = balances(input.accounts, input.setAsideTotal ?? 0, input.extraCash ?? 0);
   const lowCash = input.accounts.some((a) => a.type === "depository") && bal.spendable < (input.lowBalance ?? 100);
 
-  const worth = worthALook({ lowCash, lowBalance: input.lowBalance ?? 100, subscriptions: input.subscriptions, budgets, priceHikes, newSubscriptions, bigPurchases, renewals, online });
+  const monthDone = today.endsWith("-01");
+  // On the 1st the month just ended; a budget can't be "past" anymore, so it isn't flagged.
+  const worth = worthALook({ lowCash, lowBalance: input.lowBalance ?? 100, subscriptions: input.subscriptions, budgets: monthDone ? [] : budgets, priceHikes, newSubscriptions, bigPurchases, renewals, online });
+  const spendSub = (input.setAsideTotal ?? 0) > 0 ? "after rent, tuition & cards" : "after cards";
   const hero = heroSentence(yTotal, usualPerDay);
   const pace =
     Math.abs(month.paceHigh - month.paceLow) < 10
@@ -149,7 +152,7 @@ export function buildDigest(input: DigestInput): Digest {
   // ---- plain text: the Home page in words (also what the daily Claude summary reads) ----
   const lines: string[] = [hero, ""];
   lines.push(`Last 7 days: ${usd(weekTotal, { cents: false })}` + (usualWeek > 0 ? ` (your usual: ${usd(usualWeek, { cents: false })})` : ""));
-  lines.push(`${month.label} so far: ${usd(month.spent, { cents: false })}, on pace for ${pace}`);
+  lines.push(monthDone ? `${month.label}: ${usd(month.spent, { cents: false })}` : `${month.label} so far: ${usd(month.spent, { cents: false })}, on pace for ${pace}`);
   lines.push(`Spending money: ${usd(bal.spendable, { cents: false })}`);
   if (input.aim) {
     const a = input.aim;
@@ -172,8 +175,8 @@ export function buildDigest(input: DigestInput): Digest {
     text,
     html: toHtml({ hero, stats: [
       ["Last 7 days", usd(weekTotal, { cents: false }), usualWeek > 0 ? `your usual: ${usd(usualWeek, { cents: false })}` : ""],
-      [`${month.label} so far`, usd(month.spent, { cents: false }), `on pace for ${pace}`],
-      ["Spending money", usd(bal.spendable, { cents: false }), lowCash ? `low: under ${usd(input.lowBalance ?? 100, { cents: false })}` : "after set-asides and cards"],
+      [monthDone ? month.label : `${month.label} so far`, usd(month.spent, { cents: false }), monthDone ? "" : `on pace for ${pace}`],
+      ["Spending money", usd(bal.spendable, { cents: false }), lowCash ? `low: under ${usd(input.lowBalance ?? 100, { cents: false })}` : spendSub],
     ], worth, aim: input.aim ?? null, monday: new Date(`${today}T12:00:00Z`).getUTCDay() === 1, appUrl: input.appUrl }),
     data: {
       yesterday: { date: y, total: yTotal, count: yTxns.length, usualPerDay, top },
@@ -196,9 +199,10 @@ export function buildDigest(input: DigestInput): Digest {
 /** The one sentence Home and the email both open with. Same 25% band everywhere. */
 export function heroSentence(total: number, usual: number): string {
   if (total <= 0) return "No spending yesterday.";
-  if (usual <= 0) return `You spent ${usd(total)} yesterday.`;
+  const n = (x: number) => usd(x, { cents: false });
+  if (usual <= 0) return `You spent ${n(total)} yesterday.`;
   const r = total / usual;
-  return `You spent ${usd(total)} yesterday, ${r > 1.25 ? "more than" : r < 0.75 ? "less than" : "about"} your usual ${usd(usual)}.`;
+  return `You spent ${n(total)} yesterday, ${r > 1.25 ? "more than" : r < 0.75 ? "less than" : "about"} your usual ${n(usual)}.`;
 }
 
 export type WorthItem = { key: string; text: string; amount?: string; href: string };

@@ -128,10 +128,10 @@ export function detectSubscriptions(
     if (!active && override !== "confirmed" && override !== "cancelled") continue;
 
     const recent = charges.slice(-3).map((c) => c.amount);
-    const recentTypical = median(recent);
-    const monthlyCost = round2(recentTypical * (30.44 / band.days));
-
     const increased = last.amount > prev.amount * 1.03 && last.amount - prev.amount >= 0.5;
+    // After a price rise, the new price is what you'll keep paying.
+    const recentTypical = increased ? last.amount : median(recent);
+    const monthlyCost = round2(recentTypical * (30.44 / band.days));
 
     out.push({
       key,

@@ -138,7 +138,7 @@ describe("digest", () => {
     expect(d.text).toContain("(your usual: $140)");
     expect(d.text).toContain("Not counted: rent, tuition");
     expect(d.subject).toMatch(/^\$64 yesterday · \$\d+ last 7 days/);
-    expect(d.data.hero).toBe("You spent $64.00 yesterday, more than your usual $20.00.");
+    expect(d.data.hero).toBe("You spent $64 yesterday, more than your usual $20.");
     expect(d.data.worth[0].text).toBe("Spending money is under $100.");
     expect(balances(accounts).netWorth).toBe(-190);
   });

@@ -167,14 +167,26 @@ export function AimForm({
             ))}
           </select>
           <span>under</span>
-          <input className="input w-24" name="amount" type="number" min="1" max="100000" step="1" required defaultValue={defaults?.amount ?? (usual || undefined)} placeholder="60" aria-label="Amount" />
+          <input
+            key={cat}
+            className="input w-24"
+            name="amount"
+            type="number"
+            min="1"
+            max="100000"
+            step="1"
+            required
+            defaultValue={defaults && (defaults.category ?? "") === cat ? defaults.amount : usual || undefined}
+            placeholder="60"
+            aria-label="Amount in dollars"
+          />
         </div>
-        {usual ? <p className="text-xs text-ink-2">Your usual week: ${usual}</p> : null}
-        <div className="flex flex-wrap items-center gap-2">
+        {usual ? <p className="text-xs text-ink-2">A typical week: ${usual}</p> : null}
+        <div className="grid gap-2 sm:grid-cols-[auto_1fr_auto_1fr] sm:items-center">
           <span>If</span>
-          <input className="input min-w-0 flex-1" name="planIf" list="aim-if" maxLength={80} defaultValue={defaults?.planIf ?? ""} placeholder="I'm about to order food" />
+          <input className="input w-full" name="planIf" list="aim-if" maxLength={80} defaultValue={defaults?.planIf ?? ""} placeholder="I'm about to order food" aria-label="If" />
           <span>then</span>
-          <input className="input min-w-0 flex-1" name="planThen" list="aim-then" maxLength={80} defaultValue={defaults?.planThen ?? ""} placeholder="I'll cook what's here first" />
+          <input className="input w-full" name="planThen" list="aim-then" maxLength={80} defaultValue={defaults?.planThen ?? ""} placeholder="I'll cook what's here first" aria-label="Then" />
         </div>
         <datalist id="aim-if">{IF_PRESETS.map((p) => <option key={p} value={p} />)}</datalist>
         <datalist id="aim-then">{THEN_PRESETS.map((p) => <option key={p} value={p} />)}</datalist>

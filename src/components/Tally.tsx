@@ -74,10 +74,10 @@ export function Tally({ mood, crest, size = 72, cheer = false }: { mood: Mood; c
   );
 }
 
-/** Seven dots for the last 7 finished days. Filled = at or under your usual. */
+/** Seven dots for the last 7 finished days. Filled = about your usual or under (usual × 1.25). */
 export function WeekDots({ marks }: { marks: DayMark[] }) {
   return (
-    <span className="flex items-center gap-1.5" role="img" aria-label={`${marks.filter((m) => m.under).length} of ${marks.length} days at or under your usual`}>
+    <span className="flex items-center gap-1.5" role="img" aria-label={`${marks.filter((m) => m.under).length} of ${marks.length} days about your usual or under`}>
       {marks.map((m, n) => (
         <span
           key={m.date}
@@ -93,7 +93,7 @@ export function WeekDots({ marks }: { marks: DayMark[] }) {
 export function TallyRow({ greeting, mood, crest, marks, line, cheer }: { greeting: string; mood: Mood; crest: [number, number, number]; marks: DayMark[]; line: string; cheer?: boolean }) {
   return (
     <div className="rise flex items-center gap-3" style={{ "--i": 0 } as React.CSSProperties}>
-      <Tally3D mood={mood} crest={crest} size={112}>
+      <Tally3D mood={mood} crest={crest} size={112} cheer={cheer}>
         <Tally mood={mood} crest={crest} cheer={cheer} size={84} />
       </Tally3D>
       <div className="min-w-0">

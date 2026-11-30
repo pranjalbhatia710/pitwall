@@ -37,7 +37,9 @@ export function aimStatus(txns: Txn[], aim: Aim, today: string): AimStatus {
   const end = today < weekEnd ? today : weekEnd;
   const spent = spend(scoped(spendingTxns(txns, aim.weekStart, end), aim.category));
   const dayOfWeek = Math.min(7, daysBetween(aim.weekStart, end) + 1);
-  const state = spent > aim.amount ? "past" : spent > aim.amount * (dayOfWeek / 7) * 1.15 ? "ahead" : "on";
+  // A cushion of 15% of the whole aim, so one lunch on Monday isn't "ahead of pace".
+  const expected = (aim.amount * dayOfWeek) / 7;
+  const state = spent > aim.amount ? "past" : spent > expected + aim.amount * 0.15 ? "ahead" : "on";
   return { aim, spent, pct: aim.amount > 0 ? Math.min(1, spent / aim.amount) : 0, dayOfWeek, state };
 }
 

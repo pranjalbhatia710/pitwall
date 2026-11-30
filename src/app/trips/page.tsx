@@ -29,12 +29,13 @@ async function Trips({ searchParams }: { searchParams: SP }) {
   const sp = { start: one(raw.start), end: one(raw.end), name: one(raw.name) };
   const [{ today, txns }, trips, costs] = await Promise.all([loadOverview(), getTrips(), getAllTripCosts()]);
   const summaries = trips.map((t) => tripSummary(t, txns, today, costs.filter((c) => c.tripId === t.id)));
-  const covered = (d: string) => trips.some((t) => d >= t.startDate && d <= t.endDate);
-  const detected = detectTrips(txns, process.env.HOME_REGION || "IN").filter((d) => !covered(d.startDate));
+  const detected = detectTrips(txns, process.env.HOME_REGION || "IN").filter((d) => !trips.some((t) => d.startDate <= t.endDate && d.endDate >= t.startDate));
 
   return (
     <div className="space-y-5">
-      <PageTitle sub="What each trip cost, and how you spent before and after.">Your trips</PageTitle>
+      <PageTitle sub="What each trip cost, and how you spent before and after.">
+        {summaries.length ? `${summaries.length} trip${summaries.length === 1 ? "" : "s"} cost ${usd(summaries.reduce((a, s) => a + s.total, 0), { cents: false })}.` : "No trips yet."}
+      </PageTitle>
 
       <Section title="Saved">
         {summaries.length ? (
@@ -78,7 +79,7 @@ async function Trips({ searchParams }: { searchParams: SP }) {
       <details id="add" className="card p-5" open={Boolean(sp.start) || summaries.length === 0}>
         <summary className="press display cursor-pointer text-lg font-semibold">Add a trip</summary>
         <form action={createTrip} className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
-          <input className="input w-full" name="name" placeholder="Florida" defaultValue={sp.name} required maxLength={60} />
+          <input className="input w-full" name="name" placeholder="Florida" defaultValue={sp.name} required maxLength={60} aria-label="Trip name" />
           <label className="block text-xs text-ink-2">
             First day
             <input className="input mt-1 w-full" type="date" name="startDate" defaultValue={sp.start} required />

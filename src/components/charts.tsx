@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { NOT_COUNTED_LINE, displayName, effectiveCategory, label, usd, whyNotCounted } from "@/lib/money";
 import type { Txn } from "@/lib/types";
 import type { AimStatus } from "@/lib/analytics/accountability";
@@ -20,7 +21,8 @@ export function CategoryBars({
   const max = Math.max(1, ...rows.map((r) => r.total));
   // Shares are of what went out; money paid back to you is shown once at the end so the rows add up to the total.
   const gross = rows.reduce((s, r) => s + r.total, 0);
-  const back = Math.round((gross - total) * 100) / 100;
+  // From the rounded rows, so what you read adds up exactly to the rounded total.
+  const back = rows.reduce((s, r) => s + Math.round(r.total), 0) - Math.round(total);
   const pct = (n: number) => (gross > 0 ? Math.round((n / gross) * 100) : 0);
   return (
     <div>
@@ -43,9 +45,9 @@ export function CategoryBars({
           return (
             <li key={r.category} title={`${label(r.category)}: ${usd(r.total)} · ${r.count} charges · ${pct(r.total)}%`}>
               {hrefFor ? (
-                <a href={hrefFor(r.category)} className={`press block rounded-lg ${selected === r.category ? "outline outline-2 outline-offset-4 outline-[var(--accent)]" : ""}`}>
+                <Link href={hrefFor(r.category)} className={`press block rounded-lg ${selected === r.category ? "outline outline-2 outline-offset-4 outline-[var(--accent)]" : ""}`}>
                   {body}
-                </a>
+                </Link>
               ) : (
                 body
               )}
@@ -208,9 +210,9 @@ export function ChargeLine({ t }: { t: Txn }) {
           {why ? ` · not counted · ${why}` : ""}
         </span>
       </span>
-      <span className={`num shrink-0 text-right font-semibold ${t.amount < 0 ? "text-good-text" : ""} ${why ? "opacity-50" : ""}`}>
+      <span className={`num shrink-0 text-right font-semibold ${t.amount < 0 ? "text-good-text" : why ? "text-ink-2" : ""}`}>
         {t.amount < 0 ? "+" : ""}
-        {usd(Math.abs(t.amount))}
+        {usd(Math.abs(t.amount), { cents: true })}
       </span>
     </span>
   );
@@ -224,10 +226,10 @@ export function WorthALook({ items }: { items: { key: string; text: string; amou
       <ul className="divide-y divide-[var(--hair)]">
         {items.map((i) => (
           <li key={i.key}>
-            <a href={i.href} className="press flex items-center justify-between gap-3 py-2.5 text-sm">
+            <Link href={i.href} className="press flex min-h-11 items-center justify-between gap-3 py-2.5 text-sm">
               <span>{i.text}</span>
               {i.amount ? <span className="num font-semibold">{i.amount}</span> : <span aria-hidden className="text-ink-2">›</span>}
-            </a>
+            </Link>
           </li>
         ))}
       </ul>
@@ -287,9 +289,11 @@ export function AimCard({
           <b>{usd(spent, { cents: false })}</b> of {usd(aim.amount, { cents: false })}
         </span>
       </div>
-      <div className="track relative">
-        <div className="bg-bar grow-x" style={{ width: `${Math.max(spent > 0 ? 3 : 0, pct * 100)}%` }} />
-        <span aria-hidden className="absolute inset-y-[-3px] w-0.5 bg-ink" style={{ left: `${(dayOfWeek / 7) * 100}%` }} title="How far through the week" />
+      <div className="relative">
+        <div className="track">
+          <div className="bg-bar grow-x" style={{ width: `${Math.max(spent > 0 ? 3 : 0, pct * 100)}%` }} />
+        </div>
+        <span aria-hidden className="absolute -top-1 -bottom-1 w-0.5 rounded bg-ink" style={{ left: `min(${(dayOfWeek / 7) * 100}%, calc(100% - 2px))` }} title="How far through the week" />
       </div>
       <p className="mt-2 text-sm">{words}</p>
       {aim.planIf && aim.planThen ? (
@@ -303,24 +307,17 @@ export function AimCard({
   );
 }
 
-/** Three numbers side by side: one card with dividers on a phone, three cards on wider screens. */
+/** Three numbers side by side: one card with dividers on a phone, three cards on wider screens. Each renders once. */
 export function StatStrip({ items }: { items: { label: string; value: React.ReactNode; sub?: React.ReactNode }[] }) {
   return (
-    <>
-      <div className="card grid grid-cols-3 divide-x-2 divide-[var(--hair)] sm:hidden">
-        {items.map((i) => (
-          <div key={i.label} className="min-w-0 px-3 py-3">
-            <div className="truncate text-[10px] font-bold uppercase tracking-wide text-ink-2">{i.label}</div>
-            <div className="display num mt-0.5 text-[22px] font-semibold leading-tight">{i.value}</div>
-            {i.sub ? <div className="mt-0.5 text-[11px] leading-snug text-ink-2">{i.sub}</div> : null}
-          </div>
-        ))}
-      </div>
-      <div className="hidden gap-3 sm:grid sm:grid-cols-3">
-        {items.map((i) => (
-          <Stat key={i.label} label={i.label} value={i.value} sub={i.sub} />
-        ))}
-      </div>
-    </>
+    <div className="card grid grid-cols-3 divide-x-2 divide-[var(--hair)] sm:gap-3 sm:divide-x-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:shadow-none">
+      {items.map((i) => (
+        <div key={i.label} className="min-w-0 px-3 py-3 sm:rounded-2xl sm:border-2 sm:border-ink sm:bg-surface sm:p-4 sm:shadow-[3px_3px_0_var(--ink)]">
+          <div className="truncate text-[10px] font-bold uppercase tracking-wide text-ink-2 sm:text-xs">{i.label}</div>
+          <div className="display num mt-0.5 text-[22px] font-semibold leading-tight sm:mt-1 sm:text-3xl">{i.value}</div>
+          {i.sub ? <div className="mt-0.5 text-[11px] leading-snug text-ink-2 sm:mt-1 sm:text-xs">{i.sub}</div> : null}
+        </div>
+      ))}
+    </div>
   );
 }

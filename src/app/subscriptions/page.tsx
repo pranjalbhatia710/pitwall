@@ -51,7 +51,7 @@ async function Subscriptions() {
 function Row({ s }: { s: Subscription }) {
   return (
     <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
         <div className="font-semibold">
           {s.name} <span className="font-normal text-ink-2">· {s.cadence} · {label(s.category)}</span>
         </div>
@@ -59,14 +59,14 @@ function Row({ s }: { s: Subscription }) {
           {s.charges} charges · last {prettyDate(s.lastDate)}
           {s.status !== "cancelled" && s.active ? ` · next ~${prettyDate(s.nextDate)}` : ""}
           {s.priceChange ? (
-            <span className="ml-1.5 rounded-full border-2 border-ink bg-sun px-1.5 font-bold text-ink">
+            <span className="ml-1.5 inline-block rounded-full border-2 border-ink bg-sun px-1.5 font-bold text-ink">
               went up {usd(s.priceChange.from)} → {usd(s.priceChange.to)}
             </span>
           ) : null}
           {s.chargedAfterCancel ? <span className="ml-1 font-medium text-bad">· charged after you cancelled</span> : null}
         </div>
       </div>
-      <div className="num text-right">
+      <div className="num mr-auto sm:mr-0 sm:text-right">
         <div>{usd(s.lastAmount)}</div>
         <div className="text-xs text-ink-2">{usd(s.yearlyCost, { cents: false })}/yr</div>
       </div>

@@ -53,7 +53,7 @@ async function TripDetail({ params }: { params: P }) {
   const perDay = [
     { category: "Before", total: s.before.perDay, count: 0 },
     { category: "During", total: s.perDay, count: 0 },
-    ...(s.after.days > 0 ? [{ category: "After", total: s.after.perDay, count: 0 }] : []),
+    ...(s.after.days >= 7 ? [{ category: "After", total: s.after.perDay, count: 0 }] : []),
   ];
 
   return (
@@ -71,12 +71,12 @@ async function TripDetail({ params }: { params: P }) {
       <NotCounted />
 
       <details className="text-sm">
-        <summary className="press inline-block cursor-pointer text-xs font-bold underline">Edit name or dates</summary>
+        <summary className="press inline-block cursor-pointer py-3 text-xs font-bold underline">Edit name or dates</summary>
         <form action={updateTrip} className="mt-2 flex flex-wrap items-center gap-2">
           <input type="hidden" name="tripId" value={trip.id} />
-          <input className="input w-40" name="name" defaultValue={trip.name} maxLength={60} />
-          <input className="input" type="date" name="startDate" defaultValue={trip.startDate} required />
-          <input className="input" type="date" name="endDate" defaultValue={trip.endDate} required />
+          <input className="input w-40" name="name" defaultValue={trip.name} maxLength={60} aria-label="Trip name" />
+          <input className="input" type="date" name="startDate" defaultValue={trip.startDate} required aria-label="First day" />
+          <input className="input" type="date" name="endDate" defaultValue={trip.endDate} required aria-label="Last day" />
           <SubmitButton pendingText="Saving…">Save</SubmitButton>
         </form>
       </details>
@@ -139,9 +139,9 @@ async function TripDetail({ params }: { params: P }) {
           ) : null}
           <form action={addTripCost} className="flex flex-wrap gap-2">
             <input type="hidden" name="tripId" value={trip.id} />
-            <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Hotel, paid in cash" required maxLength={60} />
-            <input className="input w-28" name="amount" type="number" min="0.01" step="0.01" placeholder="40.00" required />
-            <input className="input" type="date" name="date" defaultValue={trip.startDate} required />
+            <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Hotel, paid in cash" required maxLength={60} aria-label="What it was" />
+            <input className="input w-28" name="amount" type="number" min="0.01" step="0.01" placeholder="40.00" required aria-label="Amount" />
+            <input className="input" type="date" name="date" defaultValue={trip.startDate} required aria-label="Date" />
             <SubmitButton pendingText="Adding…">Add</SubmitButton>
           </form>
         </Section>
