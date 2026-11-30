@@ -7,9 +7,16 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
  */
 function key() {
   // ENCRYPTION_KEY wins if set; otherwise derive a separate key from APP_SECRET.
-  const raw = process.env.ENCRYPTION_KEY || (process.env.APP_SECRET ? `enc:${process.env.APP_SECRET}` : "");
-  if (raw.length < 16) throw new Error("APP_SECRET must be set (16+ chars).");
-  return createHash("sha256").update(raw).digest();
+  const base = (process.env.ENCRYPTION_KEY || process.env.APP_SECRET || "").trim();
+  if (base.length < 32) {
+    throw new Error("APP_SECRET is too short. Set it to a long random string (run: openssl rand -base64 32), then redeploy.");
+  }
+  return createHash("sha256").update(process.env.ENCRYPTION_KEY ? base : `enc:${base}`).digest();
+}
+
+/** Throws early if tokens can't be encrypted, so we never create a bank connection we can't store. */
+export function assertCanEncrypt() {
+  key();
 }
 
 export function encrypt(plain: string): string {

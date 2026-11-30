@@ -2,7 +2,7 @@ import "server-only";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { AccountBase, Transaction, RemovedTransaction } from "plaid/legacy";
 import { getDb, schema } from "./db";
-import { decrypt, encrypt } from "./crypto";
+import { assertCanEncrypt, decrypt, encrypt } from "./crypto";
 import { plaid, plaidErrorInfo } from "./plaid";
 
 const { plaidItems, accounts, transactions } = schema;
@@ -145,17 +145,28 @@ export async function syncAll(): Promise<SyncResult[]> {
 
 export async function connectItem(publicToken: string, institution?: { id?: string; name?: string }) {
   const db = getDb();
+  // Check everything we need BEFORE Plaid creates the connection: on the Trial plan every one counts.
+  assertCanEncrypt();
+  await db.select({ n: plaidItems.itemId }).from(plaidItems).limit(1);
+
   const ex = await plaid().itemPublicTokenExchange({ public_token: publicToken });
   const { access_token, item_id } = ex.data;
-  await db
-    .insert(plaidItems)
-    .values({
-      itemId: item_id,
-      accessTokenEnc: encrypt(access_token),
-      institutionId: institution?.id ?? null,
-      institutionName: institution?.name ?? null,
-    })
-    .onConflictDoUpdate({ target: plaidItems.itemId, set: { accessTokenEnc: encrypt(access_token), status: "ok", error: null } });
+  try {
+    const enc = encrypt(access_token);
+    await db
+      .insert(plaidItems)
+      .values({
+        itemId: item_id,
+        accessTokenEnc: enc,
+        institutionId: institution?.id ?? null,
+        institutionName: institution?.name ?? null,
+      })
+      .onConflictDoUpdate({ target: plaidItems.itemId, set: { accessTokenEnc: enc, status: "ok", error: null } });
+  } catch (e) {
+    // Don't leave an orphaned connection at Plaid if we couldn't save it.
+    await plaid().itemRemove({ access_token }).catch(() => {});
+    throw e;
+  }
   return syncItem(item_id);
 }
 

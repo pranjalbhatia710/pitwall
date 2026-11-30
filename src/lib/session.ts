@@ -5,9 +5,11 @@ export const SESSION_COOKIE = "pitwall_session";
 export const SESSION_DAYS = 30;
 
 function secret() {
-  const s = process.env.SESSION_SECRET || (process.env.APP_SECRET ? `session:${process.env.APP_SECRET}` : "");
-  if (s.length < 16) throw new Error("APP_SECRET must be set (16+ chars).");
-  return s;
+  const own = (process.env.SESSION_SECRET || "").trim();
+  if (own.length >= 32) return own;
+  const app = (process.env.APP_SECRET || "").trim();
+  if (app.length < 32) throw new Error("APP_SECRET is too short. Set it to a long random string (run: openssl rand -base64 32), then redeploy.");
+  return `session:${app}`;
 }
 
 function sign(value: string) {
