@@ -133,6 +133,7 @@ async function Semester({ searchParams }: { searchParams: SP }) {
                   <li className="flex justify-between gap-3">
                     <span>
                       Utilities, {lease.monthsLeft} × about {$(lease.utilitiesPerMonth)}
+                      {lease.utilitiesFrom && (lease.utilitiesFrom.covers ?? 1) > 1 ? ` (latest bill covered ${lease.utilitiesFrom.covers} months)` : ""}
                     </span>
                     <span className="num">{$(lease.monthsLeft * lease.utilitiesPerMonth)}</span>
                   </li>
@@ -145,7 +146,7 @@ async function Semester({ searchParams }: { searchParams: SP }) {
                 ) : null}
               </ul>
               <p className="mt-2 text-xs text-ink-2">
-                Whole lease: about {whole(lease.wholeLease)} ({whole(lease.paidSoFar)} paid so far). Utilities are your average so far; winter heating can push them up.
+                Whole lease: about {whole(lease.wholeLease)} ({whole(lease.paidSoFar)} paid so far). Utilities use your latest bill; winter heating can push them up.
               </p>
             </div>
           ) : null}
@@ -339,6 +340,11 @@ function BillForm({ bills, today }: { bills: BillStatus[]; today: string }) {
           <option value="3">Split 3 ways</option>
           <option value="4">Split 4 ways</option>
         </select>
+        <select className="input" name="covers" defaultValue="1" aria-label="Months of usage it covers">
+          <option value="1">Covers 1 month</option>
+          <option value="2">Covers 2 months</option>
+          <option value="3">Covers 3 months</option>
+        </select>
         <label className="flex min-h-11 items-center gap-2">
           <input type="checkbox" name="autopay" className="size-5" />
           <span>Autopay pays this</span>
@@ -354,6 +360,7 @@ function BillForm({ bills, today }: { bills: BillStatus[]; today: string }) {
                 <span className="text-xs text-ink-2">
                   due {prettyDate(b.dueOn)} · {b.paid ? `paid ${prettyDate(b.paid.date)}` : "not paid yet"}
                   {b.autopay ? " · autopay" : ""}
+                  {(b.covers ?? 1) > 1 ? ` · covers ${b.covers} months` : ""}
                 </span>
               </span>
               <form action={removeBill}>

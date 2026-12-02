@@ -9,7 +9,7 @@ import { isRoommateRent, round2 } from "../money";
  * the portal's small fee goes with whatever it was charged with; the big monthly payment is rent.
  */
 
-export type Bill = { id: number; name: string; amount: number; issuedOn: string; dueOn: string; split: number; autopay?: boolean };
+export type Bill = { id: number; name: string; amount: number; issuedOn: string; dueOn: string; split: number; autopay?: boolean; covers?: number };
 export type Entry = { id: number; kind: string; name: string; amount: number; date: string };
 export type HousingKind = "rent" | "utilities" | "other";
 /** One payment: from the bank (txn) or typed in (entry). Negative amounts were paid back to you. */
@@ -142,13 +142,10 @@ const median = (xs: number[]) => {
 export function leaseForecast(h: Housing, today: string, end = leaseEnd(today)) {
   const rentMonths = h.months.filter((m) => m.rent >= 300 && m.month < today.slice(0, 7)).slice(0, 3);
   const rentPerMonth = round2(median(rentMonths.map((m) => m.rent)));
-  // Utilities: your share of every utility bill, spread over the months since the lease started (the first
-  // month with rent), up to the month before the latest bill (bills arrive a month after the usage).
-  const utilityBills = h.bills.filter((b) => isUtility(b.name));
+  // Utilities: the latest bill's share per month of usage it covers (a catch-up bill covering two months counts half).
+  const latestUtility = h.bills.filter((b) => isUtility(b.name)).sort((a, b) => b.dueOn.localeCompare(a.dueOn))[0];
+  const utilitiesPerMonth = latestUtility ? round2(share(latestUtility) / Math.max(1, latestUtility.covers ?? 1)) : 0;
   const start = [...h.months].reverse().find((m) => m.rent >= 300)?.month;
-  const lastDue = utilityBills.map((b) => b.dueOn.slice(0, 7)).sort().at(-1);
-  const monthsBilled = start && lastDue ? Math.max(1, monthsBetween(start, lastDue)) : 0;
-  const utilitiesPerMonth = monthsBilled ? round2(utilityBills.reduce((s, b) => s + share(b), 0) / monthsBilled) : 0;
   // Months still to pay: from this month (or next, if this month's rent is in) to the lease's last month.
   const paidThisMonth = h.months.some((m) => m.month === today.slice(0, 7) && m.rent >= 300);
   const from = paidThisMonth ? nextMonth(today.slice(0, 7)) : today.slice(0, 7);
@@ -156,7 +153,7 @@ export function leaseForecast(h: Housing, today: string, end = leaseEnd(today)) 
   const owedNow = round2(h.unpaid.filter((b) => !b.autopay).reduce((s, b) => s + b.share, 0));
   const total = round2(monthsLeft * (rentPerMonth + utilitiesPerMonth) + owedNow);
   const paidSoFar = round2(h.months.filter((m) => start && m.month >= start).reduce((s, m) => s + m.total, 0));
-  return { start, end, from, monthsLeft, rentPerMonth, utilitiesPerMonth, owedNow, total, paidSoFar, wholeLease: round2(paidSoFar + total) };
+  return { start, end, from, monthsLeft, rentPerMonth, utilitiesPerMonth, utilitiesFrom: latestUtility ?? null, owedNow, total, paidSoFar, wholeLease: round2(paidSoFar + total) };
 }
 
 function monthsBetween(a: string, b: string) {

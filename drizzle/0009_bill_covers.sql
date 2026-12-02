@@ -1,0 +1,1 @@
+ALTER TABLE "bills" ADD COLUMN "covers" integer DEFAULT 1 NOT NULL;

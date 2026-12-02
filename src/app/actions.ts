@@ -124,9 +124,10 @@ export async function addBill(form: FormData) {
   const issuedRaw = String(form.get("issuedOn") ?? "");
   const split = Math.min(8, Math.max(1, Math.round(Number(form.get("split")) || 1)));
   const autopay = form.get("autopay") === "on";
+  const covers = Math.min(6, Math.max(1, Math.round(Number(form.get("covers")) || 1)));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !ISO_DAY.test(dueOn)) return;
   const issuedOn = ISO_DAY.test(issuedRaw) && issuedRaw <= dueOn ? issuedRaw : dueOn;
-  await getDb().insert(bills).values({ name, amount, issuedOn, dueOn, split, autopay });
+  await getDb().insert(bills).values({ name, amount, issuedOn, dueOn, split, autopay, covers });
   refresh();
 }
 

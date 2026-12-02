@@ -302,7 +302,7 @@ describe("rent and utilities", () => {
   const pay = (amount: number, date: string, name = "SAMPLE APTS") => txn({ amount, date, name, merchant: name, category: "LOAN_PAYMENTS" });
   const bills = [
     { id: 1, name: "Utility bill", amount: 80.4, issuedOn: "2026-10-30", dueOn: "2026-10-30", split: 2 },
-    { id: 2, name: "Utility bill", amount: 250.1, issuedOn: "2026-11-26", dueOn: "2026-11-30", split: 2 },
+    { id: 2, name: "Utility bill", amount: 250.1, issuedOn: "2026-11-26", dueOn: "2026-11-30", split: 2, covers: 2 },
   ];
   const txns = [
     pay(712.5, "2026-09-08"), pay(2.49, "2026-09-08", "AppFolio"),
@@ -337,7 +337,7 @@ describe("rent and utilities", () => {
     expect(r.bills.find((b) => b.id === 3)?.paid?.amount).toBe(712.5);
     expect(r.owed).toBe(125.05);
     expect(r.months[0].payments[0]).toMatchObject({ kind: "rent", label: "Rent" });
-    expect(leaseForecast(r, "2026-12-04").utilitiesPerMonth).toBe(55.08);
+    expect(leaseForecast(r, "2026-12-04").utilitiesPerMonth).toBe(62.53);
   });
 
   it("counts roommate Zelle noted as utilities, and forecasts the rest of the lease", () => {
@@ -349,8 +349,8 @@ describe("rent and utilities", () => {
     expect(r.months.find((m) => m.month === "2026-11")?.utilities).toBe(43.2);
     expect(leaseEnd("2026-12-01")).toBe("2027-07-31");
     const f = leaseForecast(r, "2026-12-01");
-    // 8 months (Dec-Jul) of 714.99 rent, utilities (40.20 + 125.05) over Aug-Nov = 55.08 a month, plus 125.05 owed.
-    expect([f.monthsLeft, f.rentPerMonth, f.utilitiesPerMonth, f.owedNow, f.total]).toEqual([8, 714.99, 55.08, 125.05, 6285.61]);
+    // 8 months (Dec-Jul) of 714.99 rent, utilities from the latest bill (125.05 share over the 2 months it covers), plus 125.05 owed.
+    expect([f.monthsLeft, f.rentPerMonth, f.utilitiesPerMonth, f.owedNow, f.total]).toEqual([8, 714.99, 62.53, 125.05, 6345.21]);
   });
 
   it("puts a late bill first in the next move", async () => {

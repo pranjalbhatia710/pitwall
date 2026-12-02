@@ -115,6 +115,8 @@ export const bills = pgTable("bills", {
   split: integer("split").notNull().default(1),
   /** Paid automatically (e.g. rent autopay): no reminder unless it's well past due. */
   autopay: boolean("autopay").notNull().default(false),
+  /** How many months of usage the bill covers (a catch-up utility bill can cover two). */
+  covers: integer("covers").notNull().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

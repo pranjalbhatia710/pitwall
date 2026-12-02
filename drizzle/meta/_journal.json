@@ -64,6 +64,13 @@
       "when": 1796174964221,
       "tag": "0008_ledger_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796176576062,
+      "tag": "0009_bill_covers",
+      "breakpoints": true
     }
   ]
 }

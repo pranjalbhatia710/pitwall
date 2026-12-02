@@ -88,7 +88,7 @@ export async function getSetAsides(): Promise<SetAside[]> {
 
 export async function getBills(): Promise<Bill[]> {
   const rows = await getDb().select().from(bills).orderBy(asc(bills.dueOn));
-  return rows.map((r) => ({ id: r.id, name: r.name, amount: r.amount, issuedOn: r.issuedOn, dueOn: r.dueOn, split: r.split, autopay: r.autopay }));
+  return rows.map((r) => ({ id: r.id, name: r.name, amount: r.amount, issuedOn: r.issuedOn, dueOn: r.dueOn, split: r.split, autopay: r.autopay, covers: r.covers }));
 }
 
 export async function getLedgerEntries(): Promise<Entry[]> {
