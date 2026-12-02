@@ -381,13 +381,15 @@ describe("semester totals", () => {
       txn({ amount: 99, date: "2026-07-01", category: "TRAVEL", name: "OLD TRIP", merchant: "Old Trip" }),
     ];
     const entries = [{ id: 1, kind: "earned", name: "Tutoring, cash", amount: 60, date: "2026-10-10" }];
-    expect(earned(list, entries, fall)).toMatchObject({ total: 1160, lines: [{ name: "Sample Univ Payroll", total: 1100, count: 2 }, { name: "Tutoring, cash", total: 60, count: 1 }] });
+    const pay = earned(list, entries, fall);
+    expect(pay).toMatchObject({ total: 1160, lines: [{ name: "Sample Univ Payroll", total: 1100, count: 2 }, { name: "Tutoring, cash", total: 60, count: 1 }] });
+    expect(pay.lines[0].items.map((i) => [i.date, i.amount])).toEqual([["2026-09-18", 550], ["2026-09-04", 550]]);
     expect(paidToSchool(list, [], fall, "Sample U").total).toBe(912);
     expect(paidToSchool(list, [], fall, "school").total).toBe(900);
     const cafe = txn({ amount: 6, date: "2026-09-03", category: "FOOD_AND_DRINK", name: "TEA SHOP SAMPLE U WEST", merchant: "Tea Shop" });
     const dining = txn({ amount: 50, date: "2026-09-03", category: "FOOD_AND_DRINK", name: "SAMPLE U DINING SVCS", merchant: "University Dining Services" });
     expect(paidToSchool([cafe, dining], [], fall, "Sample U").total).toBe(50);
-    expect(itemName({ merchant: null, name: "SAMPLE UNIVERSIT PAYROLL PPD ID: 1234567890", note: null })).toBe("Sample Universit Payroll");
+    expect(itemName({ merchant: null, name: "SAMPLE UNIVERSIT PAYROLL PPD ID: 1234567890", note: null })).toBe("Sample University Payroll");
     expect(itemName({ merchant: "Zelle", name: "ZELLE", note: "Flight home (paid Sam)" })).toBe("Flight home (paid Sam)");
     const t = travel(list, [], fall, [{ id: 1, tripId: 1, name: "Hotel, cash", amount: 40, date: "2026-11-24" }], [{ id: 1, name: "Beach", startDate: "2026-11-23", endDate: "2026-11-27" }]);
     expect([t.total, t.flights.total, t.rides.total, t.rides.lines[0].count, t.elsewhere.items[0].name]).toEqual([263, 180, 43, 2, "Hotel, cash (Beach)"]);

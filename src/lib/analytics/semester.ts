@@ -11,6 +11,8 @@ export function itemName(x: Pick<Txn, "merchant" | "name" | "note">) {
     .replace(/\bID:?\s*\d{4,}/gi, "")
     .replace(/\d{6,}/g, "")
     .replace(/\s{2,}/g, " ")
+    // Banks cut long names short ("PURDUE UNIVERSIT PAYROLL").
+    .replace(/\bUNIVERSIT\b/gi, "University")
     .trim();
   return nice(cleaned || displayName(x));
 }
@@ -42,18 +44,20 @@ export function recentTerms(today: string, n = 3): Term[] {
   return out;
 }
 
-export type Line = { name: string; total: number; count: number };
+export type Line = { name: string; total: number; count: number; items: Item[] };
 export type Item = { key: string; date: string; name: string; amount: number; typedIn?: Entry };
 
 function group(items: Item[]): Line[] {
   const by = new Map<string, Line>();
   for (const i of items) {
     const k = i.name.toLowerCase();
-    const l = by.get(k) ?? { name: i.name, total: 0, count: 0 };
+    const l = by.get(k) ?? { name: i.name, total: 0, count: 0, items: [] };
     l.total = round2(l.total + i.amount);
     l.count += 1;
+    l.items.push(i);
     by.set(k, l);
   }
+  for (const l of by.values()) l.items.sort((a, b) => b.date.localeCompare(a.date));
   return [...by.values()].filter((l) => Math.abs(l.total) >= 0.01).sort((a, b) => b.total - a.total);
 }
 
