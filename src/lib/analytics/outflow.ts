@@ -1,7 +1,7 @@
 import type { Trip, TripCost, Txn } from "../types";
-import { countsAsSpending, effectiveCategory, round2 } from "../money";
+import { countsAsSpending, effectiveCategory, label, round2 } from "../money";
 import type { Entry, Housing } from "./housing";
-import { paidToSchool } from "./semester";
+import { group, itemName, paidToSchool, type Line } from "./semester";
 
 /**
  * Everything that went out in a date range, in the three buckets used everywhere:
@@ -16,6 +16,8 @@ export type Outflow = {
   travel: number;
   food: number;
   misc: number;
+  /** What's in misc: one line per category (biggest first), each opening to the places behind it. */
+  miscByCategory: { category: string; total: number; places: Line[] }[];
 };
 
 const TRAVEL = new Set(["TRAVEL", "TRANSPORTATION"]);
@@ -37,7 +39,14 @@ export function outflow(
   );
   const travel = round2(sumOf(counted.filter((t) => TRAVEL.has(effectiveCategory(t)))) + travelElsewhere);
   const food = sumOf(counted.filter((t) => effectiveCategory(t) === "FOOD_AND_DRINK"));
-  const misc = sumOf(counted.filter((t) => !TRAVEL.has(effectiveCategory(t)) && effectiveCategory(t) !== "FOOD_AND_DRINK"));
+  const miscTxns = counted.filter((t) => !TRAVEL.has(effectiveCategory(t)) && effectiveCategory(t) !== "FOOD_AND_DRINK");
+  const misc = sumOf(miscTxns);
+  const cats = new Map<string, Txn[]>();
+  for (const t of miscTxns) cats.set(label(effectiveCategory(t)), [...(cats.get(label(effectiveCategory(t))) ?? []), t]);
+  const miscByCategory = [...cats.entries()]
+    .map(([category, ts]) => ({ category, total: sumOf(ts), places: group(ts.map((t) => ({ key: t.id, date: t.date, name: itemName(t), amount: t.amount }))) }))
+    .filter((c) => Math.abs(c.total) >= 0.01)
+    .sort((a, b) => b.total - a.total);
   const other = round2(travel + food + misc);
-  return { total: round2(school + rent + other), school, rent, other, travel, food, misc };
+  return { total: round2(school + rent + other), school, rent, other, travel, food, misc, miscByCategory };
 }

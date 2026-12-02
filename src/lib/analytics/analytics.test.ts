@@ -430,6 +430,7 @@ describe("everything out", () => {
     process.env.SCHOOL_NAME = "Sample U";
     const o = outflow({ txns: list, housing: housing(list, [], "2026-12-05", ["sample apts"]) }, "2026-12-01", "2026-12-05");
     process.env.SCHOOL_NAME = prev;
-    expect(o).toEqual({ total: 825, school: 50, rent: 700, other: 75, travel: 30, food: 20, misc: 25 });
+    expect(o).toMatchObject({ total: 825, school: 50, rent: 700, other: 75, travel: 30, food: 20, misc: 25 });
+    expect(o.miscByCategory.map((c) => [c.category, c.total, c.places[0].name])).toEqual([["Shopping", 25, "Amazon"]]);
   });
 });

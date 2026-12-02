@@ -71,7 +71,7 @@ export function recentTerms(today: string, n = 3, list = schoolTerms()): Term[] 
 export type Line = { name: string; total: number; count: number; items: Item[] };
 export type Item = { key: string; date: string; name: string; amount: number; typedIn?: Entry };
 
-function group(items: Item[]): Line[] {
+export function group(items: Item[]): Line[] {
   const by = new Map<string, Line>();
   for (const i of items) {
     const k = i.name.toLowerCase();

@@ -309,16 +309,14 @@ export function PaceChart({ now, before, nowLabel, beforeLabel }: { now: number[
   );
 }
 
-/** Everything that went out: one total, then your school, rent and utilities, and everything else. */
+/** Everything that went out: one total, then your school, rent and utilities, and everything else. Misc opens to its list. */
 export function OutflowCard({ title, o, school }: { title: string; o: import("@/lib/analytics/outflow").Outflow; school: string }) {
   const $ = (n: number) => usd(n, { cents: false });
-  const row = (label: string, value: number, sub?: string) => (
-    <div className="py-1.5">
-      <div className="flex justify-between gap-3 text-sm">
-        <span className="font-semibold">{label}</span>
-        <span className="num">{$(value)}</span>
-      </div>
-      {sub ? <div className="text-xs text-ink-2">{sub}</div> : null}
+  const c = (n: number) => usd(n, { cents: true });
+  const row = (name: string, value: number) => (
+    <div className="flex justify-between gap-3 py-1.5 text-sm">
+      <span className="font-semibold">{name}</span>
+      <span className="num">{$(value)}</span>
     </div>
   );
   return (
@@ -329,7 +327,55 @@ export function OutflowCard({ title, o, school }: { title: string; o: import("@/
       <div className="divide-y divide-[var(--hair)] border-t-2 border-dashed border-[var(--hair)]">
         {row(school === "school" ? "Tuition and school" : school, o.school)}
         {row("Rent and utilities", o.rent)}
-        {row("Everything else", o.other, `Travel ${$(o.travel)} · Food ${$(o.food)} · Misc ${$(o.misc)} (Amazon, Zelles, the rest)`)}
+        <div className="py-1.5">
+          <div className="flex justify-between gap-3 text-sm">
+            <span className="font-semibold">Everything else</span>
+            <span className="num">{$(o.other)}</span>
+          </div>
+          <div className="mt-1 space-y-0.5 pl-3 text-sm text-ink-2">
+            <div className="flex justify-between gap-3">
+              <span>Travel</span>
+              <span className="num">{$(o.travel)}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span>Food</span>
+              <span className="num">{$(o.food)}</span>
+            </div>
+            <details className="group">
+              <summary className="press flex min-h-9 cursor-pointer list-none items-center justify-between gap-3">
+                <span>
+                  Misc <span aria-hidden className="inline-block transition-transform group-open:rotate-90">›</span>
+                </span>
+                <span className="num">{$(o.misc)}</span>
+              </summary>
+              <ul className="mt-1 mb-2 space-y-2 border-l-2 border-[var(--hair)] pl-3">
+                {o.miscByCategory.map((cat) => (
+                  <li key={cat.category}>
+                    <details className="group/cat">
+                      <summary className="press flex cursor-pointer list-none justify-between gap-3 font-semibold text-ink">
+                        <span>
+                          {cat.category} <span aria-hidden className="inline-block transition-transform group-open/cat:rotate-90">›</span>
+                        </span>
+                        <span className="num">{$(cat.total)}</span>
+                      </summary>
+                      <ul className="mt-1 space-y-0.5 text-xs">
+                        {cat.places.map((p) => (
+                          <li key={p.name} className="flex justify-between gap-3">
+                            <span className="min-w-0">
+                              {p.name}
+                              {p.count > 1 ? ` · ${p.count}×` : ""}
+                            </span>
+                            <span className="num shrink-0">{c(p.total)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        </div>
       </div>
     </section>
   );
