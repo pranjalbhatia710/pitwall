@@ -15,6 +15,8 @@ export type Outflow = {
   other: number;
   travel: number;
   food: number;
+  /** Once-a-year bills, kept out of misc. */
+  yearly: number;
   misc: number;
   /** What's in misc: one line per category (biggest first), each opening to the places behind it. */
   miscByCategory: { category: string; total: number; places: Line[] }[];
@@ -39,7 +41,8 @@ export function outflow(
   );
   const travel = round2(sumOf(counted.filter((t) => TRAVEL.has(effectiveCategory(t)))) + travelElsewhere);
   const food = sumOf(counted.filter((t) => effectiveCategory(t) === "FOOD_AND_DRINK"));
-  const miscTxns = counted.filter((t) => !TRAVEL.has(effectiveCategory(t)) && effectiveCategory(t) !== "FOOD_AND_DRINK");
+  const yearly = sumOf(counted.filter((t) => effectiveCategory(t) === "YEARLY"));
+  const miscTxns = counted.filter((t) => !TRAVEL.has(effectiveCategory(t)) && !["FOOD_AND_DRINK", "YEARLY"].includes(effectiveCategory(t)));
   const misc = sumOf(miscTxns);
   const cats = new Map<string, Txn[]>();
   for (const t of miscTxns) cats.set(label(effectiveCategory(t)), [...(cats.get(label(effectiveCategory(t))) ?? []), t]);
@@ -47,6 +50,6 @@ export function outflow(
     .map(([category, ts]) => ({ category, total: sumOf(ts), places: group(ts.map((t) => ({ key: t.id, date: t.date, name: itemName(t), amount: t.amount }))) }))
     .filter((c) => Math.abs(c.total) >= 0.01)
     .sort((a, b) => b.total - a.total);
-  const other = round2(travel + food + misc);
-  return { total: round2(school + rent + other), school, rent, other, travel, food, misc, miscByCategory };
+  const other = round2(travel + food + yearly + misc);
+  return { total: round2(school + rent + other), school, rent, other, travel, food, yearly, misc, miscByCategory };
 }

@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 /**
- * Four places: today (Home), where it went (Spending, which holds Trips and Subscriptions),
- * the goal (Money), and the semester's big totals (Semester: rent, school, pay, travel).
+ * Five places: today (Home), where it went (Spending, which holds Trips and Subscriptions), food week by week
+ * (Food), the semester's big totals (Semester: rent, school, pay, travel), and savings (Money).
  */
 const LINKS = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/transactions", label: "Spending", icon: "receipt" },
+  { href: "/food", label: "Food", icon: "food" },
   { href: "/semester", label: "Semester", icon: "calendar" },
   { href: "/accounts", label: "Money", icon: "wallet" },
 ] as const;
@@ -47,7 +48,7 @@ export function TopNav() {
   );
 }
 
-/** Phone tab bar: four equal tabs above the home indicator. */
+/** Phone tab bar: five equal tabs above the home indicator. */
 export function TabBar() {
   const path = usePathname();
   if (path === "/login") return null;
@@ -74,6 +75,7 @@ function Icon({ name }: { name: (typeof LINKS)[number]["icon"] }) {
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden>
       {name === "home" ? <path {...p} d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" /> : null}
       {name === "receipt" ? <path {...p} d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3" /> : null}
+      {name === "food" ? <path {...p} d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 1-3 3.5-3 7h3v11" /> : null}
       {name === "calendar" ? <path {...p} d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10h16M8 2v4M16 2v4M8 14h3M8 17h6" /> : null}
       {name === "wallet" ? <path {...p} d="M3 7a2 2 0 0 1 2-2h12v4M3 7v10a2 2 0 0 0 2 2h14V9H5a2 2 0 0 1-2-2zM16 14h1" /> : null}
     </svg>

@@ -9,6 +9,7 @@ import { currentAim, toReview, weekLine, weeklyIncome } from "./accountability";
 import { housing, housingBetween, leaseEnd, leaseForecast } from "./housing";
 import { earned, itemName, paidToSchool, recentTerms, spentInTerm, termOf, travel } from "./semester";
 import { outflow } from "./outflow";
+import { food } from "./food";
 import { addDays, addMonths } from "../dates";
 import { buildReport, periodRange } from "./report";
 
@@ -432,5 +433,28 @@ describe("everything out", () => {
     process.env.SCHOOL_NAME = prev;
     expect(o).toMatchObject({ total: 825, school: 50, rent: 700, other: 75, travel: 30, food: 20, misc: 25 });
     expect(o.miscByCategory.map((c) => [c.category, c.total, c.places[0].name])).toEqual([["Shopping", 25, "Amazon"]]);
+  });
+});
+
+describe("food and categories you set", () => {
+  it("adds up food by week and place, with paybacks for food taken off the place they paid for", () => {
+    const fall = termOf("2026-10-01", null);
+    const list = [
+      txn({ amount: 250, date: "2026-10-11", category: "GENERAL_MERCHANDISE", categoryOverride: "FOOD_AND_DRINK", name: "WAREHOUSE CLUB", merchant: "Warehouse Club" }),
+      txn({ amount: -200, date: "2026-10-12", category: "TRANSFER_IN", categoryOverride: "FOOD_AND_DRINK", name: "Zelle payment from SAM", merchant: "Zelle", note: "Sam paid back: Warehouse Club" }),
+      txn({ amount: 12, date: "2026-10-13", category: "FOOD_AND_DRINK", name: "CAFE", merchant: "Cafe" }),
+    ];
+    const f = food(list, fall, "2026-10-14");
+    expect(f.total).toBe(62);
+    expect(f.places.map((p) => [p.name, p.total])).toEqual([["Warehouse Club", 50], ["Cafe", 12]]);
+    expect(f.weeks.find((w) => w.start === "2026-10-05")?.total).toBe(50);
+    expect(f.weeks.find((w) => w.current)?.total).toBe(12);
+  });
+
+  it("a charge you mark as a school cost leaves spending; a yearly bill gets its own line", () => {
+    const insurance = txn({ amount: 1500, date: "2026-09-01", category: "GENERAL_SERVICES", categoryOverride: "SCHOOL", name: "STUDENT HEALTH PLAN", merchant: "Health Plan" });
+    const phone = txn({ amount: 200, date: "2026-11-01", category: "RENT_AND_UTILITIES", categoryOverride: "YEARLY", name: "PHONE CO", merchant: "Phone Co" });
+    const o = outflow({ txns: [insurance, phone], housing: housing([], [], "2026-12-01", []) }, "2026-08-01", "2026-12-01");
+    expect([o.school, o.yearly, o.misc, o.total]).toEqual([1500, 200, 0, 1700]);
   });
 });

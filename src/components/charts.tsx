@@ -341,6 +341,12 @@ export function OutflowCard({ title, o, school }: { title: string; o: import("@/
               <span>Food</span>
               <span className="num">{$(o.food)}</span>
             </div>
+            {o.yearly ? (
+              <div className="flex justify-between gap-3">
+                <span>Yearly bills</span>
+                <span className="num">{$(o.yearly)}</span>
+              </div>
+            ) : null}
             <details className="group">
               <summary className="press flex min-h-9 cursor-pointer list-none items-center justify-between gap-3">
                 <span>

@@ -19,6 +19,10 @@ export const CATEGORY_LABELS: Record<string, string> = {
   TRANSFER_OUT: "Transfer out",
   INCOME: "Income",
   P2P: "Venmo / Zelle",
+  /** Paid for school but not to it (e.g. the required student health plan): counts with tuition, not spending. */
+  SCHOOL: "School costs",
+  /** A once-a-year bill (a yearly phone plan): spending, but kept apart from misc. */
+  YEARLY: "Yearly bills",
   OTHER: "Other",
 };
 
@@ -82,7 +86,9 @@ let schoolRe: { name: string; re: RegExp } | null = null;
  * A charge paid to your school (tuition, fees, its dining and parking). Matched on the merchant when the bank
  * names one, so a cafe with the school in its address line doesn't count.
  */
-export function isSchoolCharge(t: Pick<Txn, "merchant" | "name" | "categoryDetailed">, name = schoolName()): boolean {
+export function isSchoolCharge(t: Pick<Txn, "merchant" | "name" | "categoryDetailed"> & { categoryOverride?: string | null }, name = schoolName()): boolean {
+  if (t.categoryOverride === "SCHOOL") return true;
+  if (t.categoryOverride) return false;
   if (t.categoryDetailed === "GENERAL_SERVICES_EDUCATION") return true;
   if (name === "school") return false;
   if (schoolRe?.name !== name) {
@@ -119,7 +125,7 @@ export function whyNotCounted(t: Txn): string | null {
   // A roommate Zelle/Venmo noted as rent or utilities is your share of rent, not spending.
   if (isRoommateRent(t)) return "rent";
   // Anything paid to your school is tracked on the Semester tab, not as spending.
-  if (!t.categoryOverride && t.amount > 0 && isSchoolCharge(t)) return schoolName() === "school" ? "tuition" : `paid to ${schoolName()}`;
+  if (t.amount > 0 && isSchoolCharge(t)) return schoolName() === "school" ? "tuition" : `paid to ${schoolName()}`;
   if (isRentOrTuition(t)) {
     const isTuition = t.categoryDetailed === "GENERAL_SERVICES_EDUCATION" || /\b(tuition|bursar)\b/i.test(`${t.merchant ?? ""} ${t.name}`);
     return isTuition ? "tuition" : "rent";
