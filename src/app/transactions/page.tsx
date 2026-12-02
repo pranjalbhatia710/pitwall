@@ -10,7 +10,9 @@ import { buildReport, periodRange, type PeriodKey } from "@/lib/analytics/report
 import { toReview } from "@/lib/analytics/accountability";
 import { cameIn as cameInBetween } from "@/lib/analytics/digest";
 import type { Txn } from "@/lib/types";
-import { CategoryBars, ChargeLine, Empty, NotCounted, PageTitle, PaceChart, Section } from "@/components/charts";
+import { CategoryBars, ChargeLine, Empty, NotCounted, OutflowCard, PageTitle, PaceChart, Section } from "@/components/charts";
+import { outflow } from "@/lib/analytics/outflow";
+import { schoolName } from "@/lib/money";
 import { ReviewQueue } from "@/components/ReviewQueue";
 import { SubmitButton } from "@/components/client";
 import { ThisWeek } from "@/components/ThisWeek";
@@ -110,6 +112,14 @@ async function Spending({ searchParams }: { searchParams: SP }) {
         You spent {usd(r.total, { cents: false })} {range.label}.
       </PageTitle>
       <NotCounted />
+
+      {!filtered ? (
+        <OutflowCard
+          title={`Everything out, ${range.label}`}
+          o={outflow({ txns: o.txns, housing: o.rent, entries: o.entries }, range.start, range.end)}
+          school={schoolName()}
+        />
+      ) : null}
 
       <nav className="segmented" aria-label="Period">
         {PERIODS.map((p) => (

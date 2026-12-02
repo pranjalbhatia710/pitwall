@@ -29,10 +29,10 @@ function greeting(h: number) {
 async function Home() {
   await connection();
   await requirePageSession();
-  const { o, move, digest } = await loadRecap();
+  const { o, move, digest, monthLine } = await loadRecap();
   if (!o.items.length) return <Onboarding />;
 
-  const { today, txns, goal } = o;
+  const { today, txns } = o;
   const y = digest.data.yesterday;
   const week = digest.data.week;
   const finished = dailySeries(txns, addDays(today, -7), addDays(today, -1));
@@ -40,10 +40,13 @@ async function Home() {
   const cheer = week.label === "Last week" && week.kind !== "none" && week.spent > 0 && week.over === 0;
 
   const lines: React.ReactNode[] = [digest.data.hero, week.sentence];
-  if (goal) {
+  lines.push(monthLine);
+  const b = digest.data.balances;
+  if (b.savings > 0) {
     lines.push(
       <>
-        Put away: <CountUp id="putaway" value={digest.data.balances.putAway} /> of {usd(goal.amount, { cents: false })}.
+        Savings: <CountUp id="savings" value={b.savings} />
+        {b.idle > 0 ? <>, {usd(b.idle, { cents: false })} of it sitting idle.</> : ", all of it earning."}
       </>,
     );
   }

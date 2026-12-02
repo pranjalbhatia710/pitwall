@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { NOT_COUNTED_LINE, displayName, effectiveCategory, label, usd, whyNotCounted } from "@/lib/money";
+import { notCountedLine, displayName, effectiveCategory, label, usd, whyNotCounted } from "@/lib/money";
 import type { Txn } from "@/lib/types";
 import type { Aim, WeekLine } from "@/lib/analytics/accountability";
 import { prettyDate } from "@/lib/dates";
@@ -166,7 +166,7 @@ export function PageTitle({ children, sub, back }: { children: React.ReactNode; 
 
 /** The one line that says what "spent" leaves out. */
 export function NotCounted() {
-  return <p className="text-xs text-ink-2">{NOT_COUNTED_LINE}</p>;
+  return <p className="text-xs text-ink-2">{notCountedLine()}</p>;
 }
 
 /** One charge: logo, name, a quiet tag line, amount. Not-counted charges are dimmed and say why. */
@@ -306,5 +306,31 @@ export function PaceChart({ now, before, nowLabel, beforeLabel }: { now: number[
         </span>
       </figcaption>
     </figure>
+  );
+}
+
+/** Everything that went out: one total, then your school, rent and utilities, and everything else. */
+export function OutflowCard({ title, o, school }: { title: string; o: import("@/lib/analytics/outflow").Outflow; school: string }) {
+  const $ = (n: number) => usd(n, { cents: false });
+  const row = (label: string, value: number, sub?: string) => (
+    <div className="py-1.5">
+      <div className="flex justify-between gap-3 text-sm">
+        <span className="font-semibold">{label}</span>
+        <span className="num">{$(value)}</span>
+      </div>
+      {sub ? <div className="text-xs text-ink-2">{sub}</div> : null}
+    </div>
+  );
+  return (
+    <section className="card p-5">
+      <div className="text-xs font-bold text-ink-2">{title}</div>
+      <div className="display num mt-1 text-3xl font-semibold">{$(o.total)}</div>
+      <div className="mb-2 text-xs text-ink-2">total out</div>
+      <div className="divide-y divide-[var(--hair)] border-t-2 border-dashed border-[var(--hair)]">
+        {row(school === "school" ? "Tuition and school" : school, o.school)}
+        {row("Rent and utilities", o.rent)}
+        {row("Everything else", o.other, `Travel ${$(o.travel)} · Food ${$(o.food)} · Misc ${$(o.misc)} (Amazon, Zelles, the rest)`)}
+      </div>
+    </section>
   );
 }

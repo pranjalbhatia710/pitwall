@@ -1,7 +1,8 @@
 import "server-only";
-import { addDays, todayIn } from "./dates";
+import { addDays, monthLabel, todayIn } from "./dates";
 import { getAccounts, getBills, getItems, getLedgerEntries, getSetAsides, getSubscriptionOverrides, getTrips, getTxns, getWeeklyAims } from "./queries";
-import { markInternalTransfers, markRefunds } from "./money";
+import { markInternalTransfers, markRefunds, schoolName, usd } from "./money";
+import { outflow } from "./analytics/outflow";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
 import { balances, buildDigest } from "./analytics/digest";
 import { nextMove, type NextMove } from "./analytics/nextMove";
@@ -56,8 +57,6 @@ export async function loadNextMove(o: Overview): Promise<NextMove> {
     today: o.today,
     accounts: o.accounts,
     heldTotal: o.heldTotal,
-    goal: o.goal?.amount ?? null,
-    putAway: bal.putAway,
     bankErrors: o.items.filter((i) => i.status !== "ok").map((i) => i.institutionName ?? "a bank"),
     unpaidBills: o.rent.unpaid,
     lowCash: { low: o.accounts.some((a) => a.type === "depository") && bal.spendable < lowBalance(), amount: bal.spendable },
@@ -72,6 +71,10 @@ export async function loadNextMove(o: Overview): Promise<NextMove> {
 export async function loadRecap(appUrl?: string) {
   const o = await loadOverview();
   const move = await loadNextMove(o);
+  // Everything out this month (rent and school included), the same numbers as the Spending tab's card.
+  const month = outflow({ txns: o.txns, housing: o.rent, entries: o.entries }, `${o.today.slice(0, 7)}-01`, o.today);
+  const school = schoolName();
+  const monthLine = `${monthLabel(o.today)} so far: ${usd(month.total, { cents: false })} out, ${usd(month.other, { cents: false })} of it outside rent and ${school === "school" ? "tuition" : school}.`;
   const digest = buildDigest({
     today: o.today,
     txns: o.txns,
@@ -80,11 +83,11 @@ export async function loadRecap(appUrl?: string) {
     extraCash: o.extraCash,
     lowBalance: lowBalance(),
     week: weekLine(o.txns, o.today, o.aim, "home"),
-    goal: o.goal?.amount ?? null,
     move: move.href || move.text !== "Nothing to do today." ? move : null,
+    monthLine,
     appUrl,
   });
-  return { o, move, digest };
+  return { o, move, digest, monthLine };
 }
 
 export async function makeDigest() {

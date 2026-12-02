@@ -17,8 +17,8 @@ export function nice(name: string) {
 }
 
 /**
- * What's ready to move toward the goal, shown as a sum so the next move and the Money page agree:
- * cash not yet put away − held for rent and tuition − on cards − a month of spending.
+ * Idle cash that's ready to move somewhere it earns, shown as a sum so the next move and the Money page agree:
+ * cash not earning − held for rent and tuition − on cards − a month of spending.
  */
 export function movable(accounts: Account[], heldTotal: number, monthOfSpending: number) {
   const spot = accounts.filter((a) => !a.hidden && a.type === "depository" && !a.growing);
@@ -30,9 +30,9 @@ export function movable(accounts: Account[], heldTotal: number, monthOfSpending:
   return { notPutAway, held: round2(heldTotal), owed, buffer, amount: Math.max(0, round2(notPutAway - heldTotal - owed - buffer)), from, to };
 }
 
-/** The move toward the goal, in $50 steps: what's ready, but never more than the goal still needs. */
-export function goalStep(goal: number, putAway: number, ready: number) {
-  return Math.max(0, Math.floor(Math.min(goal - putAway, ready) / 50) * 50);
+/** The move, in $50 steps. */
+export function moveStep(ready: number) {
+  return Math.max(0, Math.floor(ready / 50) * 50);
 }
 
 export function monthOfSpending(txns: Txn[], today: string) {
@@ -44,8 +44,6 @@ export function nextMove(x: {
   today: string;
   accounts: Account[];
   heldTotal: number;
-  goal: number | null;
-  putAway: number;
   bankErrors: string[];
   /** Bills from email with no matching payment yet. */
   unpaidBills?: BillStatus[];
@@ -81,14 +79,13 @@ export function nextMove(x: {
     };
   }
 
-  if (x.goal && x.putAway < x.goal) {
+  {
     const m = movable(x.accounts, x.heldTotal, monthOfSpending(x.txns, x.today));
-    const step = goalStep(x.goal, x.putAway, m.amount);
-    if (step >= 50 && m.from) {
-      const done = step >= x.goal - x.putAway - 49;
+    const step = moveStep(m.amount);
+    if (step >= 100 && m.from) {
       return {
         text: `Move ${$(step)} from ${nice(m.from.name)} to ${m.to ? nice(m.to.name) : "a high-yield savings account"}.`,
-        why: `${done ? `That hits your ${$(x.goal)} goal` : `That's ${$(x.putAway + step)} of your ${$(x.goal)} goal`}, and still leaves rent, tuition and a month of spending (${$(m.buffer)}) where they are.`,
+        why: `It's sitting idle. Rent, tuition and a month of spending (${$(m.buffer)}) stay where they are.`,
         href: "/accounts",
         cta: "See the math",
       };

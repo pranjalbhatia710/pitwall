@@ -2,8 +2,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { requirePageSession } from "@/lib/auth";
 import { loadOverview } from "@/lib/overview";
-import { balances } from "@/lib/analytics/digest";
-import { goalStep, monthOfSpending, movable, nice } from "@/lib/analytics/nextMove";
+import { balances, isSavingsAccount } from "@/lib/analytics/digest";
+import { monthOfSpending, moveStep, movable, nice } from "@/lib/analytics/nextMove";
 import { usd } from "@/lib/money";
 import { Empty, PageTitle, Section } from "@/components/charts";
 import { todayIn } from "@/lib/dates";
@@ -11,7 +11,7 @@ import Link from "next/link";
 import { housingBetween } from "@/lib/analytics/housing";
 import { termOf } from "@/lib/analytics/semester";
 import { ConnectBank, SubmitButton, TestDigestButton } from "@/components/client";
-import { addSetAside, disconnectBank, logout, removeSetAside, saveGoal, syncNow, toggleAccountGrowing, toggleAccountHidden } from "../actions";
+import { addSetAside, disconnectBank, logout, removeSetAside, syncNow, toggleAccountGrowing, toggleAccountHidden } from "../actions";
 
 export default function Page() {
   return (
@@ -24,11 +24,15 @@ export default function Page() {
 async function Accounts() {
   await connection();
   await requirePageSession();
-  const { items, accounts, txns, today, held, heldTotal, extras, extraCash, goal, rent } = await loadOverview();
+  const { items, accounts, txns, today, held, heldTotal, extras, extraCash, rent } = await loadOverview();
   const b = balances(accounts, heldTotal, extraCash);
   // The same sum the next move uses, shown line by line so the number on Home is never a mystery.
   const m = movable(accounts, heldTotal, monthOfSpending(txns, today));
-  const step = goal ? goalStep(goal.amount, b.putAway, m.amount) : 0;
+  const step = moveStep(m.amount);
+  const shown = accounts.filter((a) => !a.hidden);
+  const earningAccounts = shown.filter((a) => a.growing);
+  const idleAccounts = shown.filter((a) => a.type === "depository" && !a.growing && isSavingsAccount(a));
+  const bal = (a: (typeof accounts)[number]) => (a.type === "depository" ? (a.available ?? a.current) : a.current) ?? 0;
   const $ = (n: number) => usd(n, { cents: false });
   const used = items.length;
   const term = termOf(today);
@@ -43,42 +47,55 @@ async function Accounts() {
 
   return (
     <div className="space-y-5">
-      <PageTitle sub={goal ? "Counting the accounts you marked, plus balances you typed in." : "Pick a number to move into a high-yield savings account or investments."}>
-        {goal ? `You've put away ${$(b.putAway)} of ${$(goal.amount)}.` : "How much do you want to put away?"}
-      </PageTitle>
+      <PageTitle sub={b.idle > 0 ? `${$(b.idle)} of it is sitting idle, not earning interest.` : "All of it is earning."}>{`${$(b.savings)} in savings.`}</PageTitle>
 
-      <Section title="Put away">
-        {goal ? (
-          <>
-            <div className="track">
-              <div className="bg-bar grow-x" style={{ width: `${Math.min(100, Math.max(b.putAway > 0 ? 2 : 0, (b.putAway / goal.amount) * 100))}%` }} />
-            </div>
-            <p className="mt-2 text-sm">{b.putAway >= goal.amount ? "Goal reached." : `${$(goal.amount - b.putAway)} to go.`}</p>
-          </>
-        ) : null}
-        <form action={saveGoal} className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <span>Goal</span>
-          <input className="input w-32" name="amount" type="number" min="1" step="1" defaultValue={goal?.amount ?? 8000} aria-label="Goal amount" />
-          <SubmitButton pendingText="Saving…">{goal ? "Update" : "Set goal"}</SubmitButton>
-        </form>
-        {extras.length ? (
-          <ul className="mt-4 divide-y divide-[var(--hair)] border-t-2 border-dashed border-[var(--hair)]">
-            {extras.map((x) => (
-              <li key={x.id} className="flex items-center justify-between py-2 text-sm">
-                <span className="font-semibold">{x.name}</span>
-                <span className="flex items-center gap-2">
-                  <span className="num">{$(x.amount)}</span>
-                  <form action={removeSetAside}>
-                    <input type="hidden" name="id" value={x.id} />
-                    <SubmitButton className="btn press text-xs" pendingText="…">Remove</SubmitButton>
-                  </form>
-                </span>
+      <Section title="Savings">
+        <div className="flex justify-between gap-3 text-sm font-bold">
+          <span>Earning interest</span>
+          <span className="num">{$(b.putAway)}</span>
+        </div>
+        <ul className="mt-1 mb-3 space-y-1 text-sm">
+          {earningAccounts.map((a) => (
+            <li key={a.id} className="flex justify-between gap-3">
+              <span className="min-w-0 truncate">{nice(a.name)}</span>
+              <span className="num shrink-0">{$(bal(a))}</span>
+            </li>
+          ))}
+          {extras.map((x) => (
+            <li key={`x${x.id}`} className="flex items-center justify-between gap-3">
+              <span className="min-w-0 truncate">
+                {x.name} <span className="text-xs text-ink-2">typed in</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="num">{$(x.amount)}</span>
+                <form action={removeSetAside}>
+                  <input type="hidden" name="id" value={x.id} />
+                  <SubmitButton className="btn press text-xs" pendingText="…">
+                    Remove
+                  </SubmitButton>
+                </form>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-between gap-3 border-t-2 border-dashed border-[var(--hair)] pt-3 text-sm font-bold">
+          <span>Sitting idle</span>
+          <span className="num">{$(b.idle)}</span>
+        </div>
+        <ul className="mt-1 space-y-1 text-sm">
+          {idleAccounts.length ? (
+            idleAccounts.map((a) => (
+              <li key={a.id} className="flex justify-between gap-3">
+                <span className="min-w-0 truncate">{nice(a.name)}</span>
+                <span className="num shrink-0">{$(bal(a))}</span>
               </li>
-            ))}
-          </ul>
-        ) : null}
+            ))
+          ) : (
+            <li className="text-ink-2">Nothing idle.</li>
+          )}
+        </ul>
         <details className="mt-3">
-          <summary className="press cursor-pointer list-none text-sm font-semibold underline">Add a balance your bank doesn&apos;t show</summary>
+          <summary className="press cursor-pointer list-none text-sm font-semibold underline">Add savings your bank doesn&apos;t show</summary>
           <form action={addSetAside} className="mt-2 flex flex-wrap gap-2">
             <input type="hidden" name="kind" value="extra" />
             <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Savings vault, 4% APY" required maxLength={60} aria-label="Where it is" />
@@ -86,13 +103,13 @@ async function Accounts() {
             <SubmitButton pendingText="Adding…">Add</SubmitButton>
           </form>
         </details>
-        <p className="mt-3 text-xs text-ink-2">Tap &ldquo;Count as put away&rdquo; on an account under Banks. pitwall tracks progress; it never moves money or picks investments.</p>
+        <p className="mt-3 text-xs text-ink-2">Idle means a savings account not earning interest. Tap &ldquo;Mark as earning&rdquo; on an account under Banks. pitwall never moves money or picks investments.</p>
       </Section>
 
       <Section title="Ready to move">
         <dl className="num space-y-1.5 text-sm">
           <div className="flex justify-between gap-3">
-            <dt>Cash not yet put away</dt>
+            <dt>Cash not earning interest</dt>
             <dd>{$(m.notPutAway)}</dd>
           </div>
           <div className="flex justify-between gap-3">
@@ -113,13 +130,9 @@ async function Accounts() {
           </div>
         </dl>
         <p className="mt-3 text-sm">
-          {m.amount < 50
-            ? "Nothing ready to move yet."
-            : goal && step >= 50 && m.from
-              ? `Your next move: move ${$(step)} from ${nice(m.from.name)} to ${m.to ? nice(m.to.name) : "a high-yield savings account"}.`
-              : goal && b.putAway >= goal.amount
-                ? "Your goal is reached, so nothing more to move for it."
-                : "Set a goal above to see your next move."}
+          {step >= 100 && m.from
+            ? `Your next move: move ${$(step)} from ${nice(m.from.name)} to ${m.to ? nice(m.to.name) : "a high-yield savings account"}.`
+            : "Nothing ready to move yet."}
         </p>
         {b.creditOwed < 0 ? <p className="mt-1 text-xs text-ink-2">Card credit of {$(-b.creditOwed)} isn&apos;t counted as cash.</p> : null}
       </Section>
@@ -209,7 +222,7 @@ async function Accounts() {
                             <input type="hidden" name="accountId" value={a.id} />
                             <input type="hidden" name="growing" value={String(!!a.growing)} />
                             <SubmitButton className={`btn press whitespace-nowrap text-xs ${a.growing ? "bg-mint" : ""}`} pendingText="…">
-                              {a.growing ? "Put away ✓" : "Count as put away"}
+                              {a.growing ? "Earning ✓" : "Mark as earning"}
                             </SubmitButton>
                           </form>
                         ) : null}

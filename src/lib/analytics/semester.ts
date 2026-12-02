@@ -1,5 +1,5 @@
 import type { Trip, TripCost, Txn } from "../types";
-import { displayName, effectiveCategory, round2 } from "../money";
+import { countsAsSpending, displayName, effectiveCategory, isSchoolCharge, round2, schoolName } from "../money";
 import type { Entry } from "./housing";
 import { nice } from "./nextMove";
 
@@ -22,24 +22,48 @@ export function itemName(x: Pick<Txn, "merchant" | "name" | "note">) {
  * and what travel cost. Rent lives in housing.ts and is cut to the same months.
  */
 
-export type Term = { key: string; label: string; start: string; end: string };
+/** A term's money window. note is what the school calendar says (e.g. "Classes Aug 24, finals end Dec 19"). */
+export type Term = { key: string; label: string; start: string; end: string; note?: string };
 
-/** Fall is Aug–Dec, Spring Jan–May, Summer Jun–Jul: rent and tuition for a term land inside it. */
-export function termOf(date: string): Term {
+/**
+ * Your school's real terms, from SCHOOL_TERMS (JSON list of {key,label,start,end,note}). Each window should run
+ * from the day after the previous one ends, so money spent just before a term (move-in, tuition) counts toward it.
+ */
+export function schoolTerms(env = process.env.SCHOOL_TERMS): Term[] | null {
+  if (!env) return null;
+  try {
+    const list = (JSON.parse(env) as Term[]).filter((t) => t.key && t.label && t.start <= t.end);
+    return list.length ? list.sort((a, b) => a.start.localeCompare(b.start)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Without SCHOOL_TERMS, a typical US calendar: Fall Aug 1 – Dec 20, Winter break Dec 21 – Jan 10,
+ * Spring Jan 11 – May 10, Summer May 11 – Jul 31.
+ */
+function defaultTermOf(date: string): Term {
   const y = Number(date.slice(0, 4));
-  const m = Number(date.slice(5, 7));
-  if (m >= 8) return { key: `${y}-fall`, label: `Fall ${y}`, start: `${y}-08-01`, end: `${y}-12-31` };
-  if (m <= 5) return { key: `${y}-spring`, label: `Spring ${y}`, start: `${y}-01-01`, end: `${y}-05-31` };
-  return { key: `${y}-summer`, label: `Summer ${y}`, start: `${y}-06-01`, end: `${y}-07-31` };
+  const md = date.slice(5);
+  if (md >= "08-01" && md <= "12-20") return { key: `${y}-fall`, label: `Fall ${y}`, start: `${y}-08-01`, end: `${y}-12-20` };
+  if (md >= "12-21") return { key: `${y}-winter`, label: `Winter break ${y}–${String(y + 1).slice(2)}`, start: `${y}-12-21`, end: `${y + 1}-01-10` };
+  if (md <= "01-10") return { key: `${y - 1}-winter`, label: `Winter break ${y - 1}–${String(y).slice(2)}`, start: `${y - 1}-12-21`, end: `${y}-01-10` };
+  if (md <= "05-10") return { key: `${y}-spring`, label: `Spring ${y}`, start: `${y}-01-11`, end: `${y}-05-10` };
+  return { key: `${y}-summer`, label: `Summer ${y}`, start: `${y}-05-11`, end: `${y}-07-31` };
+}
+
+export function termOf(date: string, list = schoolTerms()): Term {
+  return list?.find((t) => date >= t.start && date <= t.end) ?? defaultTermOf(date);
 }
 
 /** This term and the ones before it, newest first. */
-export function recentTerms(today: string, n = 3): Term[] {
-  const out: Term[] = [termOf(today)];
+export function recentTerms(today: string, n = 3, list = schoolTerms()): Term[] {
+  const out: Term[] = [termOf(today, list)];
   while (out.length < n) {
-    const prev = new Date(`${out[out.length - 1].start}T12:00:00Z`);
-    prev.setUTCDate(0); // last day of the month before
-    out.push(termOf(prev.toISOString().slice(0, 10)));
+    const before = new Date(`${out[out.length - 1].start}T12:00:00Z`);
+    before.setUTCDate(before.getUTCDate() - 1);
+    out.push(termOf(before.toISOString().slice(0, 10), list));
   }
   return out;
 }
@@ -66,34 +90,32 @@ const sum = (items: { amount: number }[]) => round2(items.reduce((s, i) => s + i
 const typed = (entries: Entry[], kind: string, t: Term, sign = 1): Item[] =>
   entries.filter((e) => e.kind === kind && inTerm(e.date, t)).map((e) => ({ key: `e${e.id}`, date: e.date, name: e.name, amount: sign * e.amount, typedIn: e }));
 
-/** Pay and other income, not your own transfers or friends paying you back. */
+/** A paycheck pays for work done before it: count it toward the term you worked (about 10 days before payday). */
+const PAYCHECK_RE = /\b(payroll|salary|direct dep)/i;
+const PAY_LAG_DAYS = 10;
+const workedOn = (x: Pick<Txn, "date" | "merchant" | "name">) => {
+  if (!PAYCHECK_RE.test(`${x.merchant ?? ""} ${x.name}`)) return x.date;
+  const d = new Date(`${x.date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - PAY_LAG_DAYS);
+  return d.toISOString().slice(0, 10);
+};
+
+/** Pay and other income (prizes, interest), not your own transfers or friends paying you back. */
 export function earned(txns: Txn[], entries: Entry[], t: Term) {
   const items: Item[] = [
     ...txns
-      .filter((x) => !x.internal && !x.excluded && inTerm(x.date, t) && effectiveCategory(x) === "INCOME" && x.amount < 0)
+      .filter((x) => !x.internal && !x.excluded && inTerm(workedOn(x), t) && effectiveCategory(x) === "INCOME" && x.amount < 0)
       .map((x) => ({ key: x.id, date: x.date, name: itemName(x), amount: -x.amount })),
     ...typed(entries, "earned", t),
   ];
   return { total: sum(items), lines: group(items), items };
 }
 
-/** Your school's short name (SCHOOL_NAME, e.g. "State U"), used for labels and to find its charges. */
-export function schoolName(env = process.env.SCHOOL_NAME) {
-  return env?.trim() || "school";
-}
-
-function schoolMatcher(name: string) {
-  const words = [name, "bursar", "tuition"].filter((w) => w && w !== "school").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(`\\b(${words.join("|")})\\b`, "i");
-  // Go by the merchant when the bank names one, so a cafe with the school in its address line doesn't count;
-  // a merchant like "University Dining Services" still counts when the school is in the raw line.
-  return (x: Pick<Txn, "merchant" | "name">) =>
-    x.merchant ? re.test(x.merchant) || (/\b(universit|college|campus)/i.test(x.merchant) && re.test(x.name)) : re.test(x.name);
-}
+export { schoolName };
 
 /** Everything paid to the university: tuition, fees, dining, parking. Refunds from it count against. */
 export function paidToSchool(txns: Txn[], entries: Entry[], t: Term, school = schoolName()) {
-  const isSchool = schoolMatcher(school);
+  const isSchool = (x: Txn) => isSchoolCharge(x, school);
   const items: Item[] = [
     ...txns
       .filter(
@@ -102,7 +124,7 @@ export function paidToSchool(txns: Txn[], entries: Entry[], t: Term, school = sc
           !x.excluded &&
           inTerm(x.date, t) &&
           effectiveCategory(x) !== "INCOME" &&
-          (isSchool(x) || x.categoryDetailed === "GENERAL_SERVICES_EDUCATION"),
+          isSchool(x),
       )
       .map((x) => ({ key: x.id, date: x.date, name: itemName(x), amount: x.amount })),
     ...typed(entries, "school", t),
@@ -131,4 +153,16 @@ export function travel(txns: Txn[], entries: Entry[], t: Term, tripCosts: TripCo
     rides: { total: sum(rides), lines: group(rides) },
     elsewhere: { total: sum(elsewhere), items: elsewhere },
   };
+}
+
+const TRAVEL_CATS = new Set(["TRAVEL", "TRANSPORTATION"]);
+
+/**
+ * Everyday spending for the term: what counts as spending (so already not rent, tuition, transfers or pay),
+ * minus anything paid to the school, minus travel. Travel is added back from travel() so the two totals agree.
+ */
+export function spentInTerm(txns: Txn[], t: Term, school = schoolName()) {
+  const counted = txns.filter((x) => inTerm(x.date, t) && countsAsSpending(x) && !isSchoolCharge(x, school));
+  const everyday = counted.filter((x) => !TRAVEL_CATS.has(effectiveCategory(x)));
+  return { withoutTravel: sum(everyday) };
 }

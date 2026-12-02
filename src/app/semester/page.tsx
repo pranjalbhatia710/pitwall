@@ -7,8 +7,10 @@ import { getAllTripCosts, getTrips } from "@/lib/queries";
 import { monthLabel, prettyDate } from "@/lib/dates";
 import { usd } from "@/lib/money";
 import { housingBetween, leaseForecast, type BillStatus, type Entry } from "@/lib/analytics/housing";
+import { leaseBreakdown, leaseTerms } from "@/lib/analytics/lease";
 import { earned, paidToSchool, recentTerms, schoolName, travel, type Line } from "@/lib/analytics/semester";
-import { HomeSkeleton, PageTitle, Section } from "@/components/charts";
+import { outflow } from "@/lib/analytics/outflow";
+import { HomeSkeleton, OutflowCard, PageTitle, Section } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
 import { addBill, addLedgerEntry, removeBill, removeLedgerEntry } from "../actions";
 
@@ -38,10 +40,14 @@ async function Semester({ searchParams }: { searchParams: SP }) {
 
   const rent = housingBetween(o.rent, term.start, term.end);
   const lease = leaseForecast(o.rent, o.today);
+  const leaseT = leaseTerms();
+  const note = leaseT ? leaseBreakdown(leaseT, o.rent, o.today) : null;
   const schoolLabel = `Paid to ${schoolName()}`;
   const school = paidToSchool(o.txns, o.entries, term);
   const pay = earned(o.txns, o.entries, term);
   const trav = travel(o.txns, o.entries, term, costs, trips);
+  const out = outflow({ txns: o.txns, housing: o.rent, entries: o.entries, tripCosts: costs, trips }, term.start, term.end);
+  const monthOut = outflow({ txns: o.txns, housing: o.rent, entries: o.entries, tripCosts: costs, trips }, `${o.today.slice(0, 7)}-01`, o.today);
   const entriesOf = (kind: string) => o.entries.filter((e) => e.kind === kind && e.date >= term.start && e.date <= term.end);
   // Bills owed now belong to the current term.
   const owed = current ? o.rent.unpaid : [];
@@ -56,7 +62,9 @@ async function Semester({ searchParams }: { searchParams: SP }) {
 
   return (
     <div className="space-y-5">
-      <PageTitle sub="The big totals, from your banks plus anything you add.">{current ? `${term.label} so far` : term.label}</PageTitle>
+      <PageTitle sub={term.note ? `${term.note}. Totals from your banks plus anything you add.` : "The big totals, from your banks plus anything you add."}>
+        {current ? `${term.label} so far` : term.label}
+      </PageTitle>
 
       <nav className="segmented" aria-label="Semester">
         {terms.map((t) => (
@@ -65,6 +73,9 @@ async function Semester({ searchParams }: { searchParams: SP }) {
           </Link>
         ))}
       </nav>
+
+      <OutflowCard title={current ? `${term.label} so far` : term.label} o={out} school={schoolName()} />
+      {current ? <OutflowCard title={`${monthLabel(o.today)} so far`} o={monthOut} school={schoolName()} /> : null}
 
       <div className="grid grid-cols-2 gap-3">
         {tiles.map(([label, href, value, sub]) => (
@@ -75,6 +86,8 @@ async function Semester({ searchParams }: { searchParams: SP }) {
           </a>
         ))}
       </div>
+
+      {note && current ? <LeaseNote rows={note.rows} total={note.total} perMonth={note.perMonth} estimate={note.estimate} /> : null}
 
       <div id="rent" className="scroll-mt-4">
         <Section title="Rent and utilities">
@@ -167,6 +180,7 @@ async function Semester({ searchParams }: { searchParams: SP }) {
         <Section title="Earned">
           <Lines lines={pay.lines} empty="No pay this semester yet." countWord="paycheck" open />
           <Total label="Came in this semester" value={pay.total} />
+          <p className="mt-1 text-xs text-ink-2">Paychecks count toward the term you worked them, so one paid in early August is summer pay.</p>
           <EntryForm kind="earned" entries={entriesOf("earned")} today={o.today} title="Add pay the bank doesn't show" placeholder="Tutoring, paid in cash" />
         </Section>
       </div>
@@ -202,6 +216,37 @@ async function Semester({ searchParams }: { searchParams: SP }) {
         </Section>
       </div>
     </div>
+  );
+}
+
+/** The whole lease on a sticky note: your half of every line, from the lease terms and the utility bills. */
+function LeaseNote({ rows, total, perMonth, estimate }: { rows: { label: string; how: string; amount: number; estimate?: boolean }[]; total: number; perMonth: number; estimate: boolean }) {
+  const t = (n: number, est?: boolean) => `${est ? "~" : ""}${whole(n)}`;
+  return (
+    <aside className="sticky-note relative mx-1 rounded-md border-2 border-ink bg-sun px-5 pt-6 pb-4 shadow-[3px_4px_0_var(--ink)]" aria-label="Whole lease, your half">
+      <span aria-hidden className="absolute -top-3 left-1/2 h-6 w-24 -translate-x-1/2 rotate-[-3deg] rounded-sm border-2 border-ink/40 bg-white/60" />
+      <h2 className="display text-xl font-semibold">Whole lease, your half</h2>
+      <table className="mt-3 w-full text-sm">
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.label} className="border-b border-dashed border-ink/25 align-top">
+              <td className="py-1.5 pr-2">
+                {r.label}
+                <div className="text-xs text-ink-2 sm:hidden">{r.how}</div>
+              </td>
+              <td className="hidden py-1.5 pr-2 text-ink-2 sm:table-cell">{r.how}</td>
+              <td className="num py-1.5 text-right whitespace-nowrap">{t(r.amount, r.estimate)}</td>
+            </tr>
+          ))}
+          <tr className="font-bold">
+            <td className="pt-2">Total</td>
+            <td className="hidden sm:table-cell" />
+            <td className="num pt-2 text-right whitespace-nowrap">{t(total, estimate)}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-ink-2">About {whole(perMonth)} a month, all in.</p>
+    </aside>
   );
 }
 

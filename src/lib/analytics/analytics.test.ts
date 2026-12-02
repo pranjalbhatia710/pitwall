@@ -7,7 +7,8 @@ import { detectTrips, tripSummary } from "./trips";
 import { balances, buildDigest } from "./digest";
 import { currentAim, toReview, weekLine, weeklyIncome } from "./accountability";
 import { housing, housingBetween, leaseEnd, leaseForecast } from "./housing";
-import { earned, itemName, paidToSchool, recentTerms, termOf, travel } from "./semester";
+import { earned, itemName, paidToSchool, recentTerms, spentInTerm, termOf, travel } from "./semester";
+import { outflow } from "./outflow";
 import { addDays, addMonths } from "../dates";
 import { buildReport, periodRange } from "./report";
 
@@ -128,26 +129,30 @@ describe("digest", () => {
     const accounts = [
       { id: "c", name: "Checking", mask: "0001", type: "depository", subtype: "checking", current: 80, available: 60, creditLimit: null, institution: "Sample Bank", hidden: false },
       { id: "cc", name: "Card", mask: "0002", type: "credit", subtype: "credit card", current: 250, available: null, creditLimit: 1000, institution: "Sample Bank", hidden: false },
+      { id: "s", name: "Savings", mask: "0003", type: "depository", subtype: "savings", current: 3000, available: 3000, creditLimit: null, institution: "Sample Bank", hidden: false },
+      { id: "h", name: "HYSA", mask: "0004", type: "depository", subtype: "savings", current: 1000, available: 1000, creditLimit: null, institution: "Other Bank", hidden: false, growing: true },
     ];
     const week = weekLine(list, today, null, "home");
     expect(week.label).toBe("Last week");
     expect(week.spent).toBe(196);
     expect(week.sentence).toBe("Last week: $196, usually about $140.");
     const move = { text: "Look over 3 new charges.", why: "One tap each.", href: "/transactions", cta: "Review" };
-    const d = buildDigest({ today, txns: list, accounts, week, goal: 8000, move });
+    const d = buildDigest({ today, txns: list, accounts, week, move });
     expect(d.data.yesterday.total).toBe(64);
-    expect(d.data.lowCash).toBe(true);
+    expect(d.data.lowCash).toBe(false);
+    expect(d.data.balances).toMatchObject({ savings: 4000, idle: 3000, putAway: 1000 });
     expect(d.data.hero).toBe("You spent $64 yesterday, more than your usual $20.");
-    expect(d.subject).toBe("$64 yesterday · $196 last week · $0 of $8,000 put away");
+    expect(d.subject).toBe("$64 yesterday · $196 last week · $3,000 idle");
     const lines = d.text.split("\n");
-    expect(lines.slice(0, 3)).toEqual([d.data.hero, week.sentence, "Put away: $0 of $8,000."]);
+    expect(lines.slice(0, 3)).toEqual([d.data.hero, week.sentence, "Savings: $4,000, $3,000 of it sitting idle."]);
     expect(d.text).toContain("Your next move: Look over 3 new charges.");
     expect(d.text).toContain("Anything unusual this week?");
-    expect(d.text).toContain("Not counted: rent, tuition");
+    expect(d.text).toContain("Not counted: rent, utilities");
+    expect(d.text).not.toContain("-$0");
     expect(d.text).not.toContain("to spend");
     // The HTML carries the same sentences as the text.
     for (const line of [d.data.hero, week.sentence, move.text]) expect(d.html).toContain(line.replace(/'/g, "'"));
-    expect(balances(accounts).netWorth).toBe(-190);
+    expect(balances(accounts).netWorth).toBe(3810);
   });
 });
 
@@ -271,17 +276,17 @@ describe("refunds skip friends", () => {
 
 describe("next move", () => {
   const acct = (id: string, name: string, bal: number, growing = false) => ({ id, name, mask: null, type: "depository", subtype: "savings", current: bal, available: bal, creditLimit: null, institution: "Bank", hidden: false, growing });
-  const base = { today: "2026-11-30", heldTotal: 0, goal: null, putAway: 0, bankErrors: [], lowCash: { low: false, amount: 500 }, subscriptions: [], toReview: 0, aimPast: null, trip: null };
+  const base = { today: "2026-11-30", heldTotal: 0, bankErrors: [], lowCash: { low: false, amount: 500 }, subscriptions: [], toReview: 0, aimPast: null, trip: null };
 
-  it("says how much to move toward the goal, keeping rent, tuition and a month of spending", async () => {
+  it("says how much idle cash to move, keeping rent, tuition and a month of spending", async () => {
     const { nextMove, movable } = await import("./nextMove");
     const accounts = [acct("a", "SAMPLE SAVINGS", 20000), acct("b", "HYSA", 1000, true)];
     const txns = [txn({ amount: 900, date: "2026-11-20", category: "GENERAL_MERCHANDISE" })];
-    // 20,000 not put away − 12,000 held − 0 on cards − 900 month of spending = 7,100 ready; 7,000 still needed.
+    // 20,000 not earning − 12,000 held − 0 on cards − 900 month of spending = 7,100 ready.
     expect(movable(accounts, 12000, 900)).toMatchObject({ notPutAway: 20000, held: 12000, owed: 0, buffer: 900, amount: 7100 });
-    const m = nextMove({ ...base, txns, accounts, heldTotal: 12000, goal: 8000, putAway: 1000 });
-    expect(m.text).toBe("Move $7,000 from Sample Savings to HYSA.");
-    expect(m.why).toContain("That hits your $8,000 goal");
+    const m = nextMove({ ...base, txns, accounts, heldTotal: 12000 });
+    expect(m.text).toBe("Move $7,100 from Sample Savings to HYSA.");
+    expect(m.why).toBe("It's sitting idle. Rent, tuition and a month of spending ($900) stay where they are.");
     expect(m.cta).toBe("See the math");
   });
 
@@ -356,7 +361,7 @@ describe("rent and utilities", () => {
   it("puts a late bill first in the next move", async () => {
     const { nextMove } = await import("./nextMove");
     const r = housing(txns, bills, "2026-12-01", ["sample apts"]);
-    const m = nextMove({ today: "2026-12-01", txns: [], accounts: [], heldTotal: 0, goal: null, putAway: 0, bankErrors: [], unpaidBills: r.unpaid, lowCash: { low: true, amount: 10 }, subscriptions: [], toReview: 9, aimPast: null, trip: null });
+    const m = nextMove({ today: "2026-12-01", txns: [], accounts: [], heldTotal: 0, bankErrors: [], unpaidBills: r.unpaid, lowCash: { low: true, amount: 10 }, subscriptions: [], toReview: 9, aimPast: null, trip: null });
     expect(m.text).toBe("Pay the utility bill: $250.10.");
     expect(m.why).toBe("It's 1 day late. Your share is $125.05.");
   });
@@ -364,12 +369,19 @@ describe("rent and utilities", () => {
 
 describe("semester totals", () => {
   it("knows which semester a date is in", () => {
-    expect(termOf("2026-12-01")).toMatchObject({ label: "Fall 2026", start: "2026-08-01", end: "2026-12-31" });
-    expect(recentTerms("2026-12-01").map((t) => t.label)).toEqual(["Fall 2026", "Summer 2026", "Spring 2026"]);
+    expect(termOf("2026-12-01", null)).toMatchObject({ label: "Fall 2026", start: "2026-08-01", end: "2026-12-20" });
+    expect(termOf("2027-01-05", null).label).toBe("Winter break 2026–27");
+    expect(recentTerms("2026-12-01", 3, null).map((t) => t.label)).toEqual(["Fall 2026", "Summer 2026", "Spring 2026"]);
+    const school = [
+      { key: "f", label: "Fall 2026", start: "2026-08-01", end: "2026-12-19", note: "Classes Aug 24, finals end Dec 19" },
+      { key: "w", label: "Winter break", start: "2026-12-20", end: "2027-01-10" },
+    ];
+    expect(termOf("2026-12-20", school).label).toBe("Winter break");
+    expect(recentTerms("2026-12-25", 2, school).map((t) => t.label)).toEqual(["Winter break", "Fall 2026"]);
   });
 
   it("adds up pay, the university and travel", () => {
-    const fall = termOf("2026-10-01");
+    const fall = termOf("2026-10-01", null);
     const list = [
       txn({ amount: -550, date: "2026-09-04", category: "INCOME", name: "SAMPLE UNIV PAYROLL", merchant: "Sample Univ Payroll" }),
       txn({ amount: -550, date: "2026-09-18", category: "INCOME", name: "SAMPLE UNIV PAYROLL", merchant: "Sample Univ Payroll" }),
@@ -384,6 +396,10 @@ describe("semester totals", () => {
     const pay = earned(list, entries, fall);
     expect(pay).toMatchObject({ total: 1160, lines: [{ name: "Sample Univ Payroll", total: 1100, count: 2 }, { name: "Tutoring, cash", total: 60, count: 1 }] });
     expect(pay.lines[0].items.map((i) => [i.date, i.amount])).toEqual([["2026-09-18", 550], ["2026-09-04", 550]]);
+    // A paycheck on Aug 5 pays for July: summer, not fall.
+    const augPay = txn({ amount: -300, date: "2026-08-05", category: "INCOME", name: "SAMPLE UNIV PAYROLL", merchant: "Sample Univ Payroll" });
+    expect(earned([augPay], [], fall).total).toBe(0);
+    expect(earned([augPay], [], termOf("2026-07-26", null)).total).toBe(300);
     expect(paidToSchool(list, [], fall, "Sample U").total).toBe(912);
     expect(paidToSchool(list, [], fall, "school").total).toBe(900);
     const cafe = txn({ amount: 6, date: "2026-09-03", category: "FOOD_AND_DRINK", name: "TEA SHOP SAMPLE U WEST", merchant: "Tea Shop" });
@@ -393,5 +409,27 @@ describe("semester totals", () => {
     expect(itemName({ merchant: "Zelle", name: "ZELLE", note: "Flight home (paid Sam)" })).toBe("Flight home (paid Sam)");
     const t = travel(list, [], fall, [{ id: 1, tripId: 1, name: "Hotel, cash", amount: 40, date: "2026-11-24" }], [{ id: 1, name: "Beach", startDate: "2026-11-23", endDate: "2026-11-27" }]);
     expect([t.total, t.flights.total, t.rides.total, t.rides.lines[0].count, t.elsewhere.items[0].name]).toEqual([263, 180, 43, 2, "Hotel, cash (Beach)"]);
+    // Everyday spending leaves out pay, the school (tuition and its dining), and travel.
+    const groceries = txn({ amount: 40, date: "2026-10-02", category: "FOOD_AND_DRINK", name: "GROCER", merchant: "Grocer" });
+    expect(spentInTerm([...list, groceries], fall, "Sample U").withoutTravel).toBe(40);
+  });
+});
+
+describe("everything out", () => {
+  it("splits a month into school, rent and utilities, and everything else", () => {
+    const rentPay = txn({ amount: 700, date: "2026-12-03", name: "SAMPLE APTS", merchant: "Sample Apts", category: "LOAN_PAYMENTS" });
+    const list = [
+      rentPay,
+      txn({ amount: 50, date: "2026-12-02", category: "FOOD_AND_DRINK", name: "SAMPLE U DINING", merchant: "Sample U Dining" }),
+      txn({ amount: 20, date: "2026-12-02", category: "FOOD_AND_DRINK", name: "CAFE", merchant: "Cafe" }),
+      txn({ amount: 30, date: "2026-12-03", category: "TRANSPORTATION", name: "UBER", merchant: "Uber" }),
+      txn({ amount: 25, date: "2026-12-04", category: "GENERAL_MERCHANDISE", name: "AMAZON", merchant: "Amazon" }),
+      txn({ amount: 9, date: "2026-11-30", category: "FOOD_AND_DRINK", name: "CAFE", merchant: "Cafe" }),
+    ];
+    const prev = process.env.SCHOOL_NAME;
+    process.env.SCHOOL_NAME = "Sample U";
+    const o = outflow({ txns: list, housing: housing(list, [], "2026-12-05", ["sample apts"]) }, "2026-12-01", "2026-12-05");
+    process.env.SCHOOL_NAME = prev;
+    expect(o).toEqual({ total: 825, school: 50, rent: 700, other: 75, travel: 30, food: 20, misc: 25 });
   });
 });

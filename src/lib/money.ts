@@ -72,6 +72,26 @@ function isHousingPayee(t: Pick<Txn, "merchant" | "name">) {
   return housingRe.test(`${t.merchant ?? ""} ${t.name}`);
 }
 
+/** Your school's short name (SCHOOL_NAME), or "school" when it isn't set. */
+export function schoolName(env = process.env.SCHOOL_NAME) {
+  return env?.trim() || "school";
+}
+
+let schoolRe: { name: string; re: RegExp } | null = null;
+/**
+ * A charge paid to your school (tuition, fees, its dining and parking). Matched on the merchant when the bank
+ * names one, so a cafe with the school in its address line doesn't count.
+ */
+export function isSchoolCharge(t: Pick<Txn, "merchant" | "name" | "categoryDetailed">, name = schoolName()): boolean {
+  if (t.categoryDetailed === "GENERAL_SERVICES_EDUCATION") return true;
+  if (name === "school") return false;
+  if (schoolRe?.name !== name) {
+    schoolRe = { name, re: new RegExp(`\\b(${[name, "bursar"].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`, "i") };
+  }
+  const re = schoolRe.re;
+  return t.merchant ? re.test(t.merchant) || (/\b(universit|college|campus)/i.test(t.merchant) && re.test(t.name)) : re.test(t.name);
+}
+
 /** A Zelle/Venmo whose note says it was rent or utilities ("Paid Sam for utilities", "Sam paid back: rent"). */
 export function isRoommateRent(t: Pick<Txn, "name" | "merchant" | "category" | "note">): boolean {
   return !!t.note && /\b(rent|utilit)/i.test(t.note) && isP2P(t);
@@ -98,6 +118,8 @@ export function whyNotCounted(t: Txn): string | null {
   if (!t.categoryOverride && t.amount > 0 && isHousingPayee(t)) return "rent";
   // A roommate Zelle/Venmo noted as rent or utilities is your share of rent, not spending.
   if (isRoommateRent(t)) return "rent";
+  // Anything paid to your school is tracked on the Semester tab, not as spending.
+  if (!t.categoryOverride && t.amount > 0 && isSchoolCharge(t)) return schoolName() === "school" ? "tuition" : `paid to ${schoolName()}`;
   if (isRentOrTuition(t)) {
     const isTuition = t.categoryDetailed === "GENERAL_SERVICES_EDUCATION" || /\b(tuition|bursar)\b/i.test(`${t.merchant ?? ""} ${t.name}`);
     return isTuition ? "tuition" : "rent";
@@ -114,7 +136,10 @@ export function countsAsSpending(t: Txn): boolean {
 }
 
 /** The one sentence that says what "spent" leaves out. Same words on every page and in the email. */
-export const NOT_COUNTED_LINE = "Not counted: rent, tuition, moves between your accounts.";
+export function notCountedLine() {
+  const school = schoolName();
+  return `Not counted: rent, utilities, ${school === "school" ? "tuition" : school}, moves between your accounts.`;
+}
 
 export function spend(txns: Txn[]): number {
   return round2(txns.filter(countsAsSpending).reduce((s, t) => s + t.amount, 0));
