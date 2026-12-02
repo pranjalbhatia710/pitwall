@@ -11,7 +11,7 @@ export function itemName(x: Pick<Txn, "merchant" | "name" | "note">) {
     .replace(/\bID:?\s*\d{4,}/gi, "")
     .replace(/\d{6,}/g, "")
     .replace(/\s{2,}/g, " ")
-    // Banks cut long names short ("PURDUE UNIVERSIT PAYROLL").
+    // Banks cut long names short ("STATE UNIVERSIT PAYROLL").
     .replace(/\bUNIVERSIT\b/gi, "University")
     .trim();
   return nice(cleaned || displayName(x));
