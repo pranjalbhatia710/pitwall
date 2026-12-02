@@ -94,7 +94,7 @@ async function Semester({ searchParams }: { searchParams: SP }) {
                     {m.payments.map((p) => (
                       <li key={p.key} className="flex justify-between gap-3">
                         <span className="min-w-0 truncate">
-                          {p.entry ? p.entry.name : p.kind === "utilities" ? `Utilities${p.bill ? `, ${prettyDate(p.bill.dueOn)} bill` : ""}` : p.kind === "rent" ? (p.amount < 10 ? "Portal fee" : "Rent") : p.name}
+                          {p.label}
                           {" · "}
                           {prettyDate(p.date)}
                         </span>

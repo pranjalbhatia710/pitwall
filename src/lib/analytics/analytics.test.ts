@@ -330,12 +330,14 @@ describe("rent and utilities", () => {
       { id: 1, kind: "rent", name: "First month, through roommate", amount: 1200, date: "2026-08-07" },
       { id: 2, kind: "rent", name: "Roommate paid back utilities", amount: -40, date: "2026-11-16" },
     ];
-    const dec = { id: 3, name: "December rent and fees", amount: 1429.96, issuedOn: "2026-12-01", dueOn: "2026-12-01", split: 2, autopay: true };
+    const dec = { id: 3, name: "December rent, internet and fees", amount: 1429.96, issuedOn: "2026-12-01", dueOn: "2026-12-01", split: 2, autopay: true };
     const r = housing([...txns, pay(712.5, "2026-12-03")], [...bills, dec], "2026-12-04", ["sample apts"], entries);
     const fall = housingBetween(r, "2026-08-01", "2026-12-31");
     expect(fall.months.map((m) => [m.label, m.total])).toEqual([["Dec", 712.5], ["Nov", 758.19], ["Oct", 714.99], ["Sep", 714.99], ["Aug", 1200]]);
     expect(r.bills.find((b) => b.id === 3)?.paid?.amount).toBe(712.5);
     expect(r.owed).toBe(125.05);
+    expect(r.months[0].payments[0]).toMatchObject({ kind: "rent", label: "Rent" });
+    expect(leaseForecast(r, "2026-12-04").utilitiesPerMonth).toBe(55.08);
   });
 
   it("counts roommate Zelle noted as utilities, and forecasts the rest of the lease", () => {

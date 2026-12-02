@@ -13,13 +13,16 @@ export type Bill = { id: number; name: string; amount: number; issuedOn: string;
 export type Entry = { id: number; kind: string; name: string; amount: number; date: string };
 export type HousingKind = "rent" | "utilities" | "other";
 /** One payment: from the bank (txn) or typed in (entry). Negative amounts were paid back to you. */
-export type HousingPayment = { key: string; date: string; name: string; amount: number; kind: HousingKind; bill?: Bill; entry?: Entry };
+/** label is what the tracker shows: your note or typed-in name, else "Rent", "Portal fee", "Utilities, <due> bill". */
+export type HousingPayment = { key: string; date: string; name: string; label: string; amount: number; kind: HousingKind; bill?: Bill; entry?: Entry };
 export type HousingMonth = { month: string; label: string; rent: number; utilities: number; other: number; total: number; payments: HousingPayment[] };
 export type BillStatus = Bill & { paid: { date: string; amount: number } | null; share: number; daysLeft: number };
 
 /** Rent portals; their charges and fees are always housing. */
 const PORTALS = ["appfolio", "rentcafe", "bilt rent"];
-const UTILITY_RE = /util|electric|water|sewer|trash|gas|internet/i;
+// Metered utilities only: a flat internet fee is billed with rent, so a "rent, internet and fees" bill is rent.
+const UTILITY_RE = /util|electric|water|sewer|trash|\bgas\b/i;
+const isUtility = (name: string) => UTILITY_RE.test(name) && !/\brent\b/i.test(name);
 
 /** Your landlord's payee words, from HOUSING_PAYEES (comma-separated). */
 export function housingPayees(env = process.env.HOUSING_PAYEES) {
@@ -60,11 +63,12 @@ export function housing(txns: Txn[], bills: Bill[], today: string, payees = hous
     }
   }
 
-  const utilityDays = new Set(all.filter((p) => UTILITY_RE.test(billFor.get(p.key)?.name ?? "")).map((p) => p.date));
+  const utilityDays = new Set(all.filter((p) => isUtility(billFor.get(p.key)?.name ?? "")).map((p) => p.date));
+  const noted = (p: (typeof all)[number]) => !!p.entry || (!!p.txn && isRoommateRent(p.txn));
   const kindOf = (p: (typeof all)[number]): HousingKind => {
     const bill = billFor.get(p.key);
-    if (bill) return UTILITY_RE.test(bill.name) ? "utilities" : "rent";
-    if (p.entry || p.txn?.note) return UTILITY_RE.test(p.name) ? "utilities" : "rent";
+    if (bill) return isUtility(bill.name) ? "utilities" : "rent";
+    if (noted(p)) return isUtility(p.name) ? "utilities" : "rent";
     // The portal's own fee ($2.49) travels with the payment it was charged on.
     if (p.amount < 10 && /appfolio/i.test(p.name)) return utilityDays.has(p.date) ? "utilities" : "rent";
     return p.amount >= 300 ? "rent" : "other";
@@ -78,7 +82,19 @@ export function housing(txns: Txn[], bills: Bill[], today: string, payees = hous
     const kind = kindOf(p);
     m[kind] = round2(m[kind] + p.amount);
     m.total = round2(m.total + p.amount);
-    m.payments.push({ key: p.key, date: p.date, name: p.name, amount: p.amount, kind, bill: billFor.get(p.key), entry: p.entry });
+    const bill = billFor.get(p.key);
+    const shown = noted(p)
+      ? p.name
+      : kind === "utilities"
+        ? bill
+          ? `Utilities, ${bill.dueOn.slice(5).replace("-", "/")} bill`
+          : "Utilities"
+        : kind === "rent"
+          ? p.amount < 10
+            ? "Portal fee"
+            : "Rent"
+          : p.name;
+    m.payments.push({ key: p.key, date: p.date, name: p.name, label: shown, amount: p.amount, kind, bill, entry: p.entry });
     byMonth.set(key, m);
   }
   const months = [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month));
@@ -128,7 +144,7 @@ export function leaseForecast(h: Housing, today: string, end = leaseEnd(today)) 
   const rentPerMonth = round2(median(rentMonths.map((m) => m.rent)));
   // Utilities: your share of every utility bill, spread over the months since the lease started (the first
   // month with rent), up to the month before the latest bill (bills arrive a month after the usage).
-  const utilityBills = h.bills.filter((b) => UTILITY_RE.test(b.name));
+  const utilityBills = h.bills.filter((b) => isUtility(b.name));
   const start = [...h.months].reverse().find((m) => m.rent >= 300)?.month;
   const lastDue = utilityBills.map((b) => b.dueOn.slice(0, 7)).sort().at(-1);
   const monthsBilled = start && lastDue ? Math.max(1, monthsBetween(start, lastDue)) : 0;
