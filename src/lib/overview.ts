@@ -1,6 +1,6 @@
 import "server-only";
 import { addDays, todayIn } from "./dates";
-import { getAccounts, getBills, getItems, getSetAsides, getSubscriptionOverrides, getTrips, getTxns, getWeeklyAims } from "./queries";
+import { getAccounts, getBills, getItems, getLedgerEntries, getSetAsides, getSubscriptionOverrides, getTrips, getTxns, getWeeklyAims } from "./queries";
 import { markInternalTransfers, markRefunds } from "./money";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
 import { balances, buildDigest } from "./analytics/digest";
@@ -14,7 +14,7 @@ const lowBalance = () => (process.env.LOW_BALANCE ? Number(process.env.LOW_BALAN
 /** Everything Home, Spending, Money and the daily email need, loaded once. */
 export async function loadOverview() {
   const today = todayIn();
-  const [rawTxns, accounts, overrides, lines, items, aims, bills] = await Promise.all([
+  const [rawTxns, accounts, overrides, lines, items, aims, bills, entries] = await Promise.all([
     getTxns(addDays(today, -400)),
     getAccounts(),
     getSubscriptionOverrides(),
@@ -22,6 +22,7 @@ export async function loadOverview() {
     getItems(),
     getWeeklyAims(addDays(today, -400)),
     getBills(),
+    getLedgerEntries(),
   ]);
   const txns = markRefunds(
     markInternalTransfers(rawTxns, {
@@ -37,7 +38,7 @@ export async function loadOverview() {
   const heldTotal = held.reduce((s, x) => s + x.amount, 0);
   const extraCash = extras.reduce((s, x) => s + x.amount, 0);
   const aim = currentAim(aims, today);
-  return { today, txns, accounts, items, subscriptions, held, heldTotal, extras, extraCash, aim, goal, rent: housing(txns, bills, today) };
+  return { today, txns, accounts, items, subscriptions, held, heldTotal, extras, extraCash, aim, goal, entries, rent: housing(txns, bills, today, undefined, entries) };
 }
 
 export type Overview = Awaited<ReturnType<typeof loadOverview>>;

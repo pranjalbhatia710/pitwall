@@ -6,7 +6,8 @@ import { monthToDate } from "./spending";
 import { detectTrips, tripSummary } from "./trips";
 import { balances, buildDigest } from "./digest";
 import { currentAim, toReview, weekLine, weeklyIncome } from "./accountability";
-import { housing } from "./housing";
+import { housing, housingBetween } from "./housing";
+import { earned, paidToSchool, recentTerms, termOf, travel } from "./semester";
 import { addDays, addMonths } from "../dates";
 import { buildReport, periodRange } from "./report";
 
@@ -324,11 +325,51 @@ describe("rent and utilities", () => {
     expect(r.unpaid.map((b) => [b.amount, b.share, b.daysLeft])).toEqual([[250.1, 125.05, -1]]);
   });
 
+  it("counts typed-in payments and paybacks, and a split bill paid at your share", () => {
+    const entries = [
+      { id: 1, kind: "rent", name: "First month, through roommate", amount: 1200, date: "2026-08-07" },
+      { id: 2, kind: "rent", name: "Roommate paid back utilities", amount: -40, date: "2026-11-16" },
+    ];
+    const dec = { id: 3, name: "December rent and fees", amount: 1429.96, issuedOn: "2026-12-01", dueOn: "2026-12-01", split: 2, autopay: true };
+    const r = housing([...txns, pay(712.5, "2026-12-03")], [...bills, dec], "2026-12-04", ["sample apts"], entries);
+    const fall = housingBetween(r, "2026-08-01", "2026-12-31");
+    expect(fall.months.map((m) => [m.label, m.total])).toEqual([["Dec", 712.5], ["Nov", 758.19], ["Oct", 714.99], ["Sep", 714.99], ["Aug", 1200]]);
+    expect(r.bills.find((b) => b.id === 3)?.paid?.amount).toBe(712.5);
+    expect(r.owed).toBe(125.05);
+  });
+
   it("puts a late bill first in the next move", async () => {
     const { nextMove } = await import("./nextMove");
     const r = housing(txns, bills, "2026-12-01", ["sample apts"]);
     const m = nextMove({ today: "2026-12-01", txns: [], accounts: [], heldTotal: 0, goal: null, putAway: 0, bankErrors: [], unpaidBills: r.unpaid, lowCash: { low: true, amount: 10 }, subscriptions: [], toReview: 9, aimPast: null, trip: null });
     expect(m.text).toBe("Pay the utility bill: $250.10.");
     expect(m.why).toBe("It's 1 day late. Your share is $125.05.");
+  });
+});
+
+describe("semester totals", () => {
+  it("knows which semester a date is in", () => {
+    expect(termOf("2026-12-01")).toMatchObject({ label: "Fall 2026", start: "2026-08-01", end: "2026-12-31" });
+    expect(recentTerms("2026-12-01").map((t) => t.label)).toEqual(["Fall 2026", "Summer 2026", "Spring 2026"]);
+  });
+
+  it("adds up pay, the university and travel", () => {
+    const fall = termOf("2026-10-01");
+    const list = [
+      txn({ amount: -550, date: "2026-09-04", category: "INCOME", name: "SAMPLE UNIV PAYROLL", merchant: "Sample Univ Payroll" }),
+      txn({ amount: -550, date: "2026-09-18", category: "INCOME", name: "SAMPLE UNIV PAYROLL", merchant: "Sample Univ Payroll" }),
+      txn({ amount: 900, date: "2026-08-20", category: "GENERAL_SERVICES", categoryDetailed: "GENERAL_SERVICES_EDUCATION", name: "UNIV BURSAR", merchant: "Univ Bursar" }),
+      txn({ amount: 12, date: "2026-09-02", category: "FOOD_AND_DRINK", name: "SAMPLE U DINING", merchant: "Sample U Dining" }),
+      txn({ amount: 180, date: "2026-11-20", category: "TRAVEL", name: "FRONTIER", merchant: "Frontier" }),
+      txn({ amount: 25, date: "2026-11-23", category: "TRANSPORTATION", name: "UBER", merchant: "Uber" }),
+      txn({ amount: 18, date: "2026-11-24", category: "TRANSPORTATION", name: "UBER", merchant: "Uber" }),
+      txn({ amount: 99, date: "2026-07-01", category: "TRAVEL", name: "OLD TRIP", merchant: "Old Trip" }),
+    ];
+    const entries = [{ id: 1, kind: "earned", name: "Tutoring, cash", amount: 60, date: "2026-10-10" }];
+    expect(earned(list, entries, fall)).toMatchObject({ total: 1160, lines: [{ name: "Sample Univ Payroll", total: 1100, count: 2 }, { name: "Tutoring, cash", total: 60, count: 1 }] });
+    expect(paidToSchool(list, [], fall, "Sample U").total).toBe(912);
+    expect(paidToSchool(list, [], fall, "school").total).toBe(900);
+    const t = travel(list, [], fall, [{ id: 1, tripId: 1, name: "Hotel, cash", amount: 40, date: "2026-11-24" }], [{ id: 1, name: "Beach", startDate: "2026-11-23", endDate: "2026-11-27" }]);
+    expect([t.total, t.flights.total, t.rides.total, t.rides.lines[0].count, t.elsewhere.items[0].name]).toEqual([263, 180, 43, 2, "Hotel, cash (Beach)"]);
   });
 });

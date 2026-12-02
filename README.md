@@ -76,7 +76,8 @@ In Sandbox, connect any bank with username `user_good` and password `pass_good`.
 - **Venmo / Zelle with friends** counts: paying a friend back is spending, being paid back offsets it. Cash-outs to your own bank don't count.
 - Any transaction can be recategorized or excluded from Spending.
 - **Subscriptions** need repeat charges at a steady interval and a steady amount (2 near-identical charges for monthly/yearly, otherwise 3+).
-- **Rent and utilities** (Money page): every payment to your landlord (`HOUSING_PAYEES`) by month, split into rent and utilities. Add a utility bill from your email and it shows as owed until a matching payment arrives; a late or nearly-due bill becomes the next move.
+- **Semester tab**: plain totals for the term (Fall = Aug–Dec): pay earned, paid to your school (`SCHOOL_NAME`), rent and utilities, and travel (flights, hotels, rides, trip costs paid another way). Anything the bank doesn't show can be typed in.
+- **Rent and utilities** (Semester tab): every payment to your landlord (`HOUSING_PAYEES`) by month, split into rent and utilities. Add a utility bill from your email and it shows as owed until a matching payment arrives; a late or nearly-due bill becomes the next move.
 - **Trips** include everything dated inside the trip plus anything you tag (like a flight booked earlier). Out-of-state, in-person charges are flagged as possible trips (`HOME_REGION`).
 
 ## Stack

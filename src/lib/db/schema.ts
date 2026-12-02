@@ -113,6 +113,21 @@ export const bills = pgTable("bills", {
   dueOn: date("due_on", { mode: "string" }).notNull(),
   /** How many people share it (1 = all yours). */
   split: integer("split").notNull().default(1),
+  /** Paid automatically (e.g. rent autopay): no reminder unless it's well past due. */
+  autopay: boolean("autopay").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Money the bank doesn't show, for the Semester tab: rent paid through a roommate, pay received in cash,
+ * a payback. kind is "rent", "school", "travel" or "earned". Negative amounts are money paid back to you.
+ */
+export const ledgerEntries = pgTable("ledger_entries", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").notNull(),
+  name: text("name").notNull(),
+  amount: money("amount").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

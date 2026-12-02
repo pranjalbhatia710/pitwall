@@ -58,15 +58,16 @@ export function nextMove(x: {
   const $ = (n: number) => usd(n, { cents: false });
   if (x.bankErrors.length) return { text: `Reconnect ${x.bankErrors.join(", ")}.`, why: "Its charges stopped syncing.", href: "/accounts", cta: "Fix it" };
 
-  // A bill that's late or due within 3 days. pitwall never pays it; it just makes sure you see it.
-  const bill = (x.unpaidBills ?? []).filter((b) => b.daysLeft <= 3).sort((a, b) => a.daysLeft - b.daysLeft)[0];
+  // A bill that's late or due within 3 days (autopay bills only once they're 5 days late).
+  // pitwall never pays it; it just makes sure you see it.
+  const bill = (x.unpaidBills ?? []).filter((b) => (b.autopay ? b.daysLeft <= -5 : b.daysLeft <= 3)).sort((a, b) => a.daysLeft - b.daysLeft)[0];
   if (bill) {
     const when = bill.daysLeft < 0 ? `It's ${-bill.daysLeft} day${bill.daysLeft === -1 ? "" : "s"} late.` : bill.daysLeft === 0 ? "It's due today." : `Due in ${bill.daysLeft} day${bill.daysLeft === 1 ? "" : "s"}.`;
     return {
       text: `Pay the ${bill.name.toLowerCase()}: ${usd(bill.amount, { cents: true })}.`,
       why: bill.split > 1 ? `${when} Your share is ${usd(bill.share, { cents: true })}.` : when,
-      href: "/accounts#rent",
-      cta: "See rent and utilities",
+      href: "/semester#rent",
+      cta: "See rent",
     };
   }
 

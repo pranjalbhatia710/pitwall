@@ -1,0 +1,1 @@
+ALTER TABLE "bills" ADD COLUMN "autopay" boolean DEFAULT false NOT NULL;

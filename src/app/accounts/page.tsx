@@ -6,9 +6,12 @@ import { balances } from "@/lib/analytics/digest";
 import { goalStep, monthOfSpending, movable, nice } from "@/lib/analytics/nextMove";
 import { usd } from "@/lib/money";
 import { Empty, PageTitle, Section } from "@/components/charts";
-import { prettyDate, todayIn } from "@/lib/dates";
+import { todayIn } from "@/lib/dates";
+import Link from "next/link";
+import { housingBetween } from "@/lib/analytics/housing";
+import { termOf } from "@/lib/analytics/semester";
 import { ConnectBank, SubmitButton, TestDigestButton } from "@/components/client";
-import { addBill, addSetAside, disconnectBank, logout, removeBill, removeSetAside, saveGoal, syncNow, toggleAccountGrowing, toggleAccountHidden } from "../actions";
+import { addSetAside, disconnectBank, logout, removeSetAside, saveGoal, syncNow, toggleAccountGrowing, toggleAccountHidden } from "../actions";
 
 export default function Page() {
   return (
@@ -28,6 +31,8 @@ async function Accounts() {
   const step = goal ? goalStep(goal.amount, b.putAway, m.amount) : 0;
   const $ = (n: number) => usd(n, { cents: false });
   const used = items.length;
+  const term = termOf(today);
+  const rentThisTerm = housingBetween(rent, term.start, term.end).paidTotal;
 
   const synced = (d: Date | null) => {
     if (!d) return "never synced";
@@ -143,6 +148,12 @@ async function Accounts() {
             ))}
           </ul>
         ) : null}
+        <Link href="/semester#rent" className="press mb-3 flex min-h-11 items-center justify-between gap-3 border-y-2 border-dashed border-[var(--hair)] text-sm">
+          <span className="font-semibold">Rent paid this semester</span>
+          <span className="text-ink-2">
+            {usd(rentThisTerm, { cents: false })} <span aria-hidden>›</span>
+          </span>
+        </Link>
         <form action={addSetAside} className="flex flex-wrap gap-2">
           <input className="input w-full sm:w-auto sm:flex-1" name="name" placeholder="Tuition" required maxLength={60} aria-label="What it's for" />
           <input className="input w-32" name="amount" type="number" min="1" step="0.01" placeholder="12000" required aria-label="Amount" />
@@ -153,91 +164,6 @@ async function Accounts() {
           <SubmitButton pendingText="Adding…">Add</SubmitButton>
         </form>
       </Section>
-
-      <div id="rent" className="scroll-mt-4">
-        <Section title="Rent and utilities">
-          <p className="mb-3 text-sm text-ink-2">Everything paid to your landlord, plus bills from your email.</p>
-          {rent.unpaid.map((b) => (
-            <div key={b.id} className="mb-3 rounded-2xl border-2 border-ink bg-sun p-3 text-sm">
-              <div className="font-bold">
-                {b.name}: {usd(b.amount, { cents: true })}, due {prettyDate(b.dueOn)}.
-              </div>
-              <div>
-                {b.daysLeft < 0 ? `Not paid yet, ${-b.daysLeft} day${b.daysLeft === -1 ? "" : "s"} late.` : b.daysLeft === 0 ? "Due today." : `Due in ${b.daysLeft} day${b.daysLeft === 1 ? "" : "s"}.`}
-                {b.split > 1 ? ` Your share is ${usd(b.share, { cents: true })}.` : ""}
-              </div>
-            </div>
-          ))}
-          {rent.months.length ? (
-            <ul className="divide-y divide-[var(--hair)]">
-              {rent.months.map((m) => {
-                const shared = m.payments.filter((p) => p.bill && p.bill.split > 1);
-                const parts = [
-                  m.rent ? `Rent ${usd(m.rent, { cents: true })}` : null,
-                  m.utilities ? `Utilities ${usd(m.utilities, { cents: true })}${shared.length ? ` (your share ${usd(shared.reduce((a, p) => a + p.txn.amount / p.bill!.split, 0), { cents: true })})` : ""}` : null,
-                  m.other ? `Other ${usd(m.other, { cents: true })}` : null,
-                ].filter(Boolean);
-                return (
-                  <li key={m.month} className="py-2 text-sm">
-                    <div className="flex justify-between gap-3">
-                      <span className="font-semibold">{m.label}</span>
-                      <span className="num font-semibold">{usd(m.total, { cents: true })}</span>
-                    </div>
-                    <div className="text-xs text-ink-2">{parts.join(" · ")}</div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm">No payments to your landlord found yet.</p>
-          )}
-          {rent.months.length ? (
-            <p className="mt-2 border-t-2 border-ink pt-2 text-sm font-bold">
-              Paid so far: <span className="num">{usd(rent.paidTotal, { cents: true })}</span>
-            </p>
-          ) : null}
-          <details className="mt-3">
-            <summary className="press cursor-pointer list-none text-sm font-semibold underline">Add a bill from your email</summary>
-            <form action={addBill} className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
-              <input className="input" name="name" defaultValue="Utility bill" maxLength={60} aria-label="What it is" />
-              <input className="input" name="amount" type="number" min="0.01" step="0.01" placeholder="Amount" required aria-label="Amount" />
-              <label className="flex items-center gap-2">
-                <span className="w-16 shrink-0">Billed</span>
-                <input className="input w-full" type="date" name="issuedOn" defaultValue={today} aria-label="Billed on" />
-              </label>
-              <label className="flex items-center gap-2">
-                <span className="w-16 shrink-0">Due</span>
-                <input className="input w-full" type="date" name="dueOn" defaultValue={today} required aria-label="Due on" />
-              </label>
-              <select className="input" name="split" defaultValue="1" aria-label="Who pays">
-                <option value="1">Just me</option>
-                <option value="2">Split 2 ways</option>
-                <option value="3">Split 3 ways</option>
-                <option value="4">Split 4 ways</option>
-              </select>
-              <SubmitButton pendingText="Adding…">Add bill</SubmitButton>
-            </form>
-            {rent.bills.length ? (
-              <ul className="mt-3 divide-y divide-[var(--hair)] border-t-2 border-dashed border-[var(--hair)]">
-                {rent.bills.map((b) => (
-                  <li key={b.id} className="flex items-center justify-between gap-2 py-2 text-sm">
-                    <span className="min-w-0">
-                      {b.name} <span className="num">{usd(b.amount, { cents: true })}</span>{" "}
-                      <span className="text-xs text-ink-2">
-                        due {prettyDate(b.dueOn)} · {b.paid ? `paid ${prettyDate(b.paid.date)}` : "not paid yet"}
-                      </span>
-                    </span>
-                    <form action={removeBill}>
-                      <input type="hidden" name="id" value={b.id} />
-                      <SubmitButton className="btn press text-xs" pendingText="…">Remove</SubmitButton>
-                    </form>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </details>
-        </Section>
-      </div>
 
       <Section title="Banks" action={<span className="text-xs text-ink-2">{used} of 10 free Plaid connections used</span>}>
         {items.length === 0 ? <Empty>No banks yet.</Empty> : null}

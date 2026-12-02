@@ -3,9 +3,9 @@ import { asc, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "./db";
 import type { Account, SetAside, SubscriptionOverride, Trip, TripCost, Txn } from "./types";
 import type { Aim } from "./analytics/accountability";
-import type { Bill } from "./analytics/housing";
+import type { Bill, Entry } from "./analytics/housing";
 
-const { transactions, accounts, plaidItems, trips, subscriptionOverrides, setAsides, tripCosts, weeklyAims, bills } = schema;
+const { transactions, accounts, plaidItems, trips, subscriptionOverrides, setAsides, tripCosts, weeklyAims, bills, ledgerEntries } = schema;
 
 export async function getTxns(sinceDate: string): Promise<Txn[]> {
   const rows = await getDb()
@@ -88,7 +88,12 @@ export async function getSetAsides(): Promise<SetAside[]> {
 
 export async function getBills(): Promise<Bill[]> {
   const rows = await getDb().select().from(bills).orderBy(asc(bills.dueOn));
-  return rows.map((r) => ({ id: r.id, name: r.name, amount: r.amount, issuedOn: r.issuedOn, dueOn: r.dueOn, split: r.split }));
+  return rows.map((r) => ({ id: r.id, name: r.name, amount: r.amount, issuedOn: r.issuedOn, dueOn: r.dueOn, split: r.split, autopay: r.autopay }));
+}
+
+export async function getLedgerEntries(): Promise<Entry[]> {
+  const rows = await getDb().select().from(ledgerEntries).orderBy(asc(ledgerEntries.date));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, name: r.name, amount: r.amount, date: r.date }));
 }
 
 export async function getTripCosts(tripId: number): Promise<TripCost[]> {

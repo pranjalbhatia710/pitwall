@@ -15,7 +15,7 @@ const CATEGORY_KEYS = new Set(Object.keys(CATEGORY_LABELS));
 import { requireSession } from "@/lib/auth";
 import { startOfWeek, todayIn } from "@/lib/dates";
 
-const { subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims, bills } = schema;
+const { subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims, bills, ledgerEntries } = schema;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE = { test: (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d) };
 /** Form ids must be positive integers. */
@@ -123,9 +123,10 @@ export async function addBill(form: FormData) {
   const dueOn = String(form.get("dueOn") ?? "");
   const issuedRaw = String(form.get("issuedOn") ?? "");
   const split = Math.min(8, Math.max(1, Math.round(Number(form.get("split")) || 1)));
+  const autopay = form.get("autopay") === "on";
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !ISO_DAY.test(dueOn)) return;
   const issuedOn = ISO_DAY.test(issuedRaw) && issuedRaw <= dueOn ? issuedRaw : dueOn;
-  await getDb().insert(bills).values({ name, amount, issuedOn, dueOn, split });
+  await getDb().insert(bills).values({ name, amount, issuedOn, dueOn, split, autopay });
   refresh();
 }
 
@@ -134,6 +135,28 @@ export async function removeBill(form: FormData) {
   const id = idOf(form, "id");
   if (!id) return;
   await getDb().delete(bills).where(eq(bills.id, id));
+  refresh();
+}
+
+const ENTRY_KINDS = new Set(["rent", "school", "travel", "earned"]);
+
+/** Money the bank doesn't show (Semester tab). A minus amount is money paid back to you. */
+export async function addLedgerEntry(form: FormData) {
+  await requireSession();
+  const kind = String(form.get("kind") ?? "");
+  const name = String(form.get("name") ?? "").trim().slice(0, 60);
+  const amount = Number(form.get("amount"));
+  const date = String(form.get("date") ?? "");
+  if (!ENTRY_KINDS.has(kind) || !name || !Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 1_000_000 || !ISO_DAY.test(date)) return;
+  await getDb().insert(ledgerEntries).values({ kind, name, amount, date });
+  refresh();
+}
+
+export async function removeLedgerEntry(form: FormData) {
+  await requireSession();
+  const id = idOf(form, "id");
+  if (!id) return;
+  await getDb().delete(ledgerEntries).where(eq(ledgerEntries.id, id));
   refresh();
 }
 

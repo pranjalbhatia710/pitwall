@@ -50,6 +50,20 @@
       "when": 1796174029710,
       "tag": "0006_bills",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796174773595,
+      "tag": "0007_bill_autopay",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796174964221,
+      "tag": "0008_ledger_entries",
+      "breakpoints": true
     }
   ]
 }
