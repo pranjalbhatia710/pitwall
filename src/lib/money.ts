@@ -64,6 +64,14 @@ export function effectiveCategory(t: Txn): string {
   return t.category ?? "OTHER";
 }
 
+let housingRe: RegExp | null = null;
+function isHousingPayee(t: Pick<Txn, "merchant" | "name">) {
+  const words = (process.env.HOUSING_PAYEES ?? "").split(",").map((w) => w.trim()).filter(Boolean);
+  if (!words.length) return false;
+  housingRe ??= new RegExp(`\\b(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
+  return housingRe.test(`${t.merchant ?? ""} ${t.name}`);
+}
+
 /** Rent and tuition are paid from money set aside for them: bills, not spending. */
 const FIXED_DETAILED = new Set(["RENT_AND_UTILITIES_RENT", "GENERAL_SERVICES_EDUCATION"]);
 // Tuition, plus the fees rent-payment portals charge on top of rent.
@@ -81,6 +89,8 @@ export function isRentOrTuition(t: Pick<Txn, "name" | "merchant" | "categoryDeta
 export function whyNotCounted(t: Txn): string | null {
   if (t.excluded) return "you hid it";
   if (t.internal) return "your own transfer";
+  // Anything paid to your landlord (HOUSING_PAYEES) is rent or utilities, whatever the bank calls it.
+  if (!t.categoryOverride && t.amount > 0 && isHousingPayee(t)) return "rent";
   if (isRentOrTuition(t)) {
     const isTuition = t.categoryDetailed === "GENERAL_SERVICES_EDUCATION" || /\b(tuition|bursar)\b/i.test(`${t.merchant ?? ""} ${t.name}`);
     return isTuition ? "tuition" : "rent";

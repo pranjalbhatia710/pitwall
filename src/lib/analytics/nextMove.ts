@@ -3,6 +3,7 @@ import { addDays, dateRange } from "../dates";
 import { round2, spend, usd } from "../money";
 import { spendingTxns } from "./spending";
 import type { Subscription } from "./subscriptions";
+import type { BillStatus } from "./housing";
 
 /**
  * The one thing worth doing next. Home and the morning email show the same one.
@@ -46,6 +47,8 @@ export function nextMove(x: {
   goal: number | null;
   putAway: number;
   bankErrors: string[];
+  /** Bills from email with no matching payment yet. */
+  unpaidBills?: BillStatus[];
   lowCash: { low: boolean; amount: number };
   subscriptions: Subscription[];
   toReview: number;
@@ -54,6 +57,18 @@ export function nextMove(x: {
 }): NextMove {
   const $ = (n: number) => usd(n, { cents: false });
   if (x.bankErrors.length) return { text: `Reconnect ${x.bankErrors.join(", ")}.`, why: "Its charges stopped syncing.", href: "/accounts", cta: "Fix it" };
+
+  // A bill that's late or due within 3 days. pitwall never pays it; it just makes sure you see it.
+  const bill = (x.unpaidBills ?? []).filter((b) => b.daysLeft <= 3).sort((a, b) => a.daysLeft - b.daysLeft)[0];
+  if (bill) {
+    const when = bill.daysLeft < 0 ? `It's ${-bill.daysLeft} day${bill.daysLeft === -1 ? "" : "s"} late.` : bill.daysLeft === 0 ? "It's due today." : `Due in ${bill.daysLeft} day${bill.daysLeft === 1 ? "" : "s"}.`;
+    return {
+      text: `Pay the ${bill.name.toLowerCase()}: ${usd(bill.amount, { cents: true })}.`,
+      why: bill.split > 1 ? `${when} Your share is ${usd(bill.share, { cents: true })}.` : when,
+      href: "/accounts#rent",
+      cta: "See rent and utilities",
+    };
+  }
 
   if (x.lowCash.low) {
     const a = x.lowCash.amount;

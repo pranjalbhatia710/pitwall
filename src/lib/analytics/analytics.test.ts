@@ -6,6 +6,7 @@ import { monthToDate } from "./spending";
 import { detectTrips, tripSummary } from "./trips";
 import { balances, buildDigest } from "./digest";
 import { currentAim, toReview, weekLine, weeklyIncome } from "./accountability";
+import { housing } from "./housing";
 import { addDays, addMonths } from "../dates";
 import { buildReport, periodRange } from "./report";
 
@@ -293,5 +294,41 @@ describe("next move", () => {
     expect(past.text).toBe("You're $35 past your line this week.");
     expect(past.why).toContain("if I'm about to order food, then I'll cook first");
     expect(nextMove({ ...base, txns: [], accounts: [] })).toEqual({ text: "Nothing to do today." });
+  });
+});
+
+describe("rent and utilities", () => {
+  const pay = (amount: number, date: string, name = "SAMPLE APTS") => txn({ amount, date, name, merchant: name, category: "LOAN_PAYMENTS" });
+  const bills = [
+    { id: 1, name: "Utility bill", amount: 80.4, issuedOn: "2026-10-30", dueOn: "2026-10-30", split: 2 },
+    { id: 2, name: "Utility bill", amount: 250.1, issuedOn: "2026-11-26", dueOn: "2026-11-30", split: 2 },
+  ];
+  const txns = [
+    pay(712.5, "2026-09-08"), pay(2.49, "2026-09-08", "AppFolio"),
+    pay(712.5, "2026-10-08"), pay(2.49, "2026-10-08", "AppFolio"),
+    pay(83.2, "2026-11-01"),
+    pay(712.5, "2026-11-09"), pay(2.49, "2026-11-09", "AppFolio"),
+    pay(35, "2026-02-06"),
+    txn({ amount: 12, date: "2026-11-10", category: "FOOD_AND_DRINK" }),
+  ];
+
+  it("splits each month into rent and utilities, and matches bills from email", () => {
+    const r = housing(txns, bills, "2026-12-01", ["sample apts"]);
+    expect(r.months.map((m) => [m.label, m.rent, m.utilities, m.other])).toEqual([
+      ["Nov", 714.99, 83.2, 0],
+      ["Oct", 714.99, 0, 0],
+      ["Sep", 714.99, 0, 0],
+      ["Feb", 0, 0, 35],
+    ]);
+    expect(r.paidTotal).toBe(2263.17);
+    expect(r.unpaid.map((b) => [b.amount, b.share, b.daysLeft])).toEqual([[250.1, 125.05, -1]]);
+  });
+
+  it("puts a late bill first in the next move", async () => {
+    const { nextMove } = await import("./nextMove");
+    const r = housing(txns, bills, "2026-12-01", ["sample apts"]);
+    const m = nextMove({ today: "2026-12-01", txns: [], accounts: [], heldTotal: 0, goal: null, putAway: 0, bankErrors: [], unpaidBills: r.unpaid, lowCash: { low: true, amount: 10 }, subscriptions: [], toReview: 9, aimPast: null, trip: null });
+    expect(m.text).toBe("Pay the utility bill: $250.10.");
+    expect(m.why).toBe("It's 1 day late. Your share is $125.05.");
   });
 });

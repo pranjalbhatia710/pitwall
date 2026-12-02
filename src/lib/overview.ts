@@ -1,25 +1,27 @@
 import "server-only";
 import { addDays, todayIn } from "./dates";
-import { getAccounts, getItems, getSetAsides, getSubscriptionOverrides, getTrips, getTxns, getWeeklyAims } from "./queries";
+import { getAccounts, getBills, getItems, getSetAsides, getSubscriptionOverrides, getTrips, getTxns, getWeeklyAims } from "./queries";
 import { markInternalTransfers, markRefunds } from "./money";
 import { detectSubscriptions, flagChargedAfterCancel } from "./analytics/subscriptions";
 import { balances, buildDigest } from "./analytics/digest";
 import { nextMove, type NextMove } from "./analytics/nextMove";
 import { currentAim, toReview, weekLine } from "./analytics/accountability";
 import { detectTrips } from "./analytics/trips";
+import { housing } from "./analytics/housing";
 
 const lowBalance = () => (process.env.LOW_BALANCE ? Number(process.env.LOW_BALANCE) : 100);
 
 /** Everything Home, Spending, Money and the daily email need, loaded once. */
 export async function loadOverview() {
   const today = todayIn();
-  const [rawTxns, accounts, overrides, lines, items, aims] = await Promise.all([
+  const [rawTxns, accounts, overrides, lines, items, aims, bills] = await Promise.all([
     getTxns(addDays(today, -400)),
     getAccounts(),
     getSubscriptionOverrides(),
     getSetAsides(),
     getItems(),
     getWeeklyAims(addDays(today, -400)),
+    getBills(),
   ]);
   const txns = markRefunds(
     markInternalTransfers(rawTxns, {
@@ -35,7 +37,7 @@ export async function loadOverview() {
   const heldTotal = held.reduce((s, x) => s + x.amount, 0);
   const extraCash = extras.reduce((s, x) => s + x.amount, 0);
   const aim = currentAim(aims, today);
-  return { today, txns, accounts, items, subscriptions, held, heldTotal, extras, extraCash, aim, goal };
+  return { today, txns, accounts, items, subscriptions, held, heldTotal, extras, extraCash, aim, goal, rent: housing(txns, bills, today) };
 }
 
 export type Overview = Awaited<ReturnType<typeof loadOverview>>;
@@ -56,6 +58,7 @@ export async function loadNextMove(o: Overview): Promise<NextMove> {
     goal: o.goal?.amount ?? null,
     putAway: bal.putAway,
     bankErrors: o.items.filter((i) => i.status !== "ok").map((i) => i.institutionName ?? "a bank"),
+    unpaidBills: o.rent.unpaid,
     lowCash: { low: o.accounts.some((a) => a.type === "depository") && bal.spendable < lowBalance(), amount: bal.spendable },
     subscriptions: o.subscriptions,
     toReview: toReview(o.txns, o.today).length,

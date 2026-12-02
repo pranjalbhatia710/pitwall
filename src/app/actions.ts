@@ -15,7 +15,7 @@ const CATEGORY_KEYS = new Set(Object.keys(CATEGORY_LABELS));
 import { requireSession } from "@/lib/auth";
 import { startOfWeek, todayIn } from "@/lib/dates";
 
-const { subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims } = schema;
+const { subscriptionOverrides, trips, transactions, accounts, setAsides, tripCosts, loginAttempts, weeklyAims, bills } = schema;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE = { test: (d: string) => DATE_RE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d) };
 /** Form ids must be positive integers. */
@@ -110,6 +110,30 @@ export async function removeSetAside(form: FormData) {
   const id = idOf(form, "id");
   if (!id) return;
   await getDb().delete(setAsides).where(eq(setAsides.id, id));
+  refresh();
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A bill from email (e.g. the utility invoice), so the tracker knows it's owed before it's paid. */
+export async function addBill(form: FormData) {
+  await requireSession();
+  const name = String(form.get("name") ?? "").trim().slice(0, 60) || "Utility bill";
+  const amount = Number(form.get("amount"));
+  const dueOn = String(form.get("dueOn") ?? "");
+  const issuedRaw = String(form.get("issuedOn") ?? "");
+  const split = Math.min(8, Math.max(1, Math.round(Number(form.get("split")) || 1)));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000 || !ISO_DAY.test(dueOn)) return;
+  const issuedOn = ISO_DAY.test(issuedRaw) && issuedRaw <= dueOn ? issuedRaw : dueOn;
+  await getDb().insert(bills).values({ name, amount, issuedOn, dueOn, split });
+  refresh();
+}
+
+export async function removeBill(form: FormData) {
+  await requireSession();
+  const id = idOf(form, "id");
+  if (!id) return;
+  await getDb().delete(bills).where(eq(bills.id, id));
   refresh();
 }
 

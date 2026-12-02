@@ -104,6 +104,18 @@ export const setAsides = pgTable("set_asides", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Bills that arrive by email before they're paid (e.g. a utility invoice). A matching bank payment marks one paid. */
+export const bills = pgTable("bills", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  amount: money("amount").notNull(),
+  issuedOn: date("issued_on", { mode: "string" }).notNull(),
+  dueOn: date("due_on", { mode: "string" }).notNull(),
+  /** How many people share it (1 = all yours). */
+  split: integer("split").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const budgets = pgTable("budgets", {
   category: text("category").primaryKey(),
   monthlyLimit: money("monthly_limit").notNull(),
