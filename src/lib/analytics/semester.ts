@@ -1,6 +1,19 @@
 import type { Trip, TripCost, Txn } from "../types";
 import { displayName, effectiveCategory, round2 } from "../money";
 import type { Entry } from "./housing";
+import { nice } from "./nextMove";
+
+/** Your note if you wrote one ("Flight to Orlando"), otherwise the merchant without bank reference numbers. */
+export function itemName(x: Pick<Txn, "merchant" | "name" | "note">) {
+  if (x.note?.trim()) return x.note.trim();
+  const cleaned = displayName(x)
+    .replace(/\b(PPD|WEB|CCD|TEL|CO)\s*ID:?\s*\S+/gi, "")
+    .replace(/\bID:?\s*\d{4,}/gi, "")
+    .replace(/\d{6,}/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return nice(cleaned || displayName(x));
+}
 
 /**
  * The Semester tab: plain totals for one term. What came in, what went to the university,
@@ -41,7 +54,7 @@ function group(items: Item[]): Line[] {
     l.count += 1;
     by.set(k, l);
   }
-  return [...by.values()].sort((a, b) => b.total - a.total);
+  return [...by.values()].filter((l) => Math.abs(l.total) >= 0.01).sort((a, b) => b.total - a.total);
 }
 
 const inTerm = (d: string, t: Term) => d >= t.start && d <= t.end;
@@ -54,7 +67,7 @@ export function earned(txns: Txn[], entries: Entry[], t: Term) {
   const items: Item[] = [
     ...txns
       .filter((x) => !x.internal && !x.excluded && inTerm(x.date, t) && effectiveCategory(x) === "INCOME" && x.amount < 0)
-      .map((x) => ({ key: x.id, date: x.date, name: displayName(x), amount: -x.amount })),
+      .map((x) => ({ key: x.id, date: x.date, name: itemName(x), amount: -x.amount })),
     ...typed(entries, "earned", t),
   ];
   return { total: sum(items), lines: group(items), items };
@@ -68,7 +81,10 @@ export function schoolName(env = process.env.SCHOOL_NAME) {
 function schoolMatcher(name: string) {
   const words = [name, "bursar", "tuition"].filter((w) => w && w !== "school").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const re = new RegExp(`\\b(${words.join("|")})\\b`, "i");
-  return (x: Pick<Txn, "merchant" | "name">) => re.test(`${x.merchant ?? ""} ${x.name}`);
+  // Go by the merchant when the bank names one, so a cafe with the school in its address line doesn't count;
+  // a merchant like "University Dining Services" still counts when the school is in the raw line.
+  return (x: Pick<Txn, "merchant" | "name">) =>
+    x.merchant ? re.test(x.merchant) || (/\b(universit|college|campus)/i.test(x.merchant) && re.test(x.name)) : re.test(x.name);
 }
 
 /** Everything paid to the university: tuition, fees, dining, parking. Refunds from it count against. */
@@ -84,7 +100,7 @@ export function paidToSchool(txns: Txn[], entries: Entry[], t: Term, school = sc
           effectiveCategory(x) !== "INCOME" &&
           (isSchool(x) || x.categoryDetailed === "GENERAL_SERVICES_EDUCATION"),
       )
-      .map((x) => ({ key: x.id, date: x.date, name: displayName(x), amount: x.amount })),
+      .map((x) => ({ key: x.id, date: x.date, name: itemName(x), amount: x.amount })),
     ...typed(entries, "school", t),
   ];
   return { total: sum(items), lines: group(items), items };
@@ -95,7 +111,7 @@ export function travel(txns: Txn[], entries: Entry[], t: Term, tripCosts: TripCo
   const pick = (cat: string) =>
     txns
       .filter((x) => !x.internal && !x.excluded && inTerm(x.date, t) && effectiveCategory(x) === cat)
-      .map((x) => ({ key: x.id, date: x.date, name: displayName(x), amount: x.amount }));
+      .map((x) => ({ key: x.id, date: x.date, name: itemName(x), amount: x.amount }));
   const flights = pick("TRAVEL");
   const rides = pick("TRANSPORTATION");
   const elsewhere: Item[] = [
