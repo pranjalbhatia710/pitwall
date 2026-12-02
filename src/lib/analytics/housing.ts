@@ -1,6 +1,6 @@
 import type { Txn } from "../types";
 import { addDays, daysBetween, monthLabel } from "../dates";
-import { round2 } from "../money";
+import { isRoommateRent, round2 } from "../money";
 
 /**
  * Rent and utilities: every payment to your landlord (by payee name), payments made another way
@@ -43,9 +43,10 @@ function pays(p: { date: string; amount: number }, b: Bill) {
 
 export function housing(txns: Txn[], bills: Bill[], today: string, payees = housingPayees(), entries: Entry[] = []) {
   const isPayee = payeeMatcher([...new Set([...payees, ...PORTALS])]);
+  // Payments to the landlord, plus roommate Zelle/Venmo noted as rent or utilities (either direction).
   const fromBank = txns
-    .filter((t) => t.amount > 0 && !t.excluded && isPayee(t))
-    .map((t) => ({ key: t.id, date: t.date, name: t.merchant ?? t.name, amount: t.amount, txn: t, entry: undefined as Entry | undefined }));
+    .filter((t) => !t.excluded && ((t.amount > 0 && isPayee(t)) || isRoommateRent(t)))
+    .map((t) => ({ key: t.id, date: t.date, name: isRoommateRent(t) ? t.note! : (t.merchant ?? t.name), amount: t.amount, txn: t, entry: undefined as Entry | undefined }));
   const typedIn = entries.filter((e) => e.kind === "rent").map((e) => ({ key: `e${e.id}`, date: e.date, name: e.name, amount: e.amount, txn: undefined as Txn | undefined, entry: e }));
   const all = [...fromBank, ...typedIn].sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
 
@@ -63,7 +64,7 @@ export function housing(txns: Txn[], bills: Bill[], today: string, payees = hous
   const kindOf = (p: (typeof all)[number]): HousingKind => {
     const bill = billFor.get(p.key);
     if (bill) return UTILITY_RE.test(bill.name) ? "utilities" : "rent";
-    if (p.entry) return UTILITY_RE.test(p.entry.name) ? "utilities" : "rent";
+    if (p.entry || p.txn?.note) return UTILITY_RE.test(p.name) ? "utilities" : "rent";
     // The portal's own fee ($2.49) travels with the payment it was charged on.
     if (p.amount < 10 && /appfolio/i.test(p.name)) return utilityDays.has(p.date) ? "utilities" : "rent";
     return p.amount >= 300 ? "rent" : "other";
@@ -103,4 +104,52 @@ export type Housing = ReturnType<typeof housing>;
 export function housingBetween(h: Housing, from: string, to: string) {
   const months = h.months.filter((m) => m.month >= from.slice(0, 7) && m.month <= to.slice(0, 7));
   return { ...h, months, paidTotal: round2(months.reduce((s, m) => s + m.total, 0)) };
+}
+
+/** Your lease's last day: LEASE_END if set, otherwise the July 31 that ends an August-to-July lease. */
+export function leaseEnd(today: string, env = process.env.LEASE_END) {
+  if (env && /^\d{4}-\d{2}-\d{2}$/.test(env)) return env;
+  const y = Number(today.slice(0, 4));
+  return `${Number(today.slice(5, 7)) >= 8 ? y + 1 : y}-07-31`;
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 0;
+};
+
+/**
+ * What the rest of the lease should cost you: the usual monthly rent payment (median of the last 3 months
+ * with rent, so a one-time first month doesn't count), plus your share of utilities averaged over the months
+ * they've been billed, for each month left, plus your share of bills already owed.
+ */
+export function leaseForecast(h: Housing, today: string, end = leaseEnd(today)) {
+  const rentMonths = h.months.filter((m) => m.rent >= 300 && m.month < today.slice(0, 7)).slice(0, 3);
+  const rentPerMonth = round2(median(rentMonths.map((m) => m.rent)));
+  // Utilities: your share of every utility bill, spread over the months since the lease started (the first
+  // month with rent), up to the month before the latest bill (bills arrive a month after the usage).
+  const utilityBills = h.bills.filter((b) => UTILITY_RE.test(b.name));
+  const start = [...h.months].reverse().find((m) => m.rent >= 300)?.month;
+  const lastDue = utilityBills.map((b) => b.dueOn.slice(0, 7)).sort().at(-1);
+  const monthsBilled = start && lastDue ? Math.max(1, monthsBetween(start, lastDue)) : 0;
+  const utilitiesPerMonth = monthsBilled ? round2(utilityBills.reduce((s, b) => s + share(b), 0) / monthsBilled) : 0;
+  // Months still to pay: from this month (or next, if this month's rent is in) to the lease's last month.
+  const paidThisMonth = h.months.some((m) => m.month === today.slice(0, 7) && m.rent >= 300);
+  const from = paidThisMonth ? nextMonth(today.slice(0, 7)) : today.slice(0, 7);
+  const monthsLeft = Math.max(0, monthsBetween(from, end.slice(0, 7)) + 1);
+  const owedNow = round2(h.unpaid.filter((b) => !b.autopay).reduce((s, b) => s + b.share, 0));
+  const total = round2(monthsLeft * (rentPerMonth + utilitiesPerMonth) + owedNow);
+  const paidSoFar = round2(h.months.filter((m) => start && m.month >= start).reduce((s, m) => s + m.total, 0));
+  return { start, end, from, monthsLeft, rentPerMonth, utilitiesPerMonth, owedNow, total, paidSoFar, wholeLease: round2(paidSoFar + total) };
+}
+
+function monthsBetween(a: string, b: string) {
+  const [ay, am] = a.split("-").map(Number);
+  const [by, bm] = b.split("-").map(Number);
+  return (by - ay) * 12 + (bm - am);
+}
+
+function nextMonth(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
 }

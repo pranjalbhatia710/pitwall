@@ -6,7 +6,7 @@ import { monthToDate } from "./spending";
 import { detectTrips, tripSummary } from "./trips";
 import { balances, buildDigest } from "./digest";
 import { currentAim, toReview, weekLine, weeklyIncome } from "./accountability";
-import { housing, housingBetween } from "./housing";
+import { housing, housingBetween, leaseEnd, leaseForecast } from "./housing";
 import { earned, itemName, paidToSchool, recentTerms, termOf, travel } from "./semester";
 import { addDays, addMonths } from "../dates";
 import { buildReport, periodRange } from "./report";
@@ -336,6 +336,19 @@ describe("rent and utilities", () => {
     expect(fall.months.map((m) => [m.label, m.total])).toEqual([["Dec", 712.5], ["Nov", 758.19], ["Oct", 714.99], ["Sep", 714.99], ["Aug", 1200]]);
     expect(r.bills.find((b) => b.id === 3)?.paid?.amount).toBe(712.5);
     expect(r.owed).toBe(125.05);
+  });
+
+  it("counts roommate Zelle noted as utilities, and forecasts the rest of the lease", () => {
+    const zelle = (amount: number, date: string, note: string) => txn({ amount, date, name: "Zelle payment", merchant: "Zelle", category: "TRANSFER_OUT", note });
+    const entries = [{ id: 1, kind: "rent", name: "First month, through roommate", amount: 1200, date: "2026-08-07" }];
+    const list = [...txns, zelle(70, "2026-10-07", "Paid Sam for utilities"), zelle(-40, "2026-11-16", "Sam paid back: utilities"), zelle(15, "2026-11-20", "Pizza")];
+    const r = housing(list, bills, "2026-12-01", ["sample apts"], entries);
+    expect(r.months.find((m) => m.month === "2026-10")?.utilities).toBe(70);
+    expect(r.months.find((m) => m.month === "2026-11")?.utilities).toBe(43.2);
+    expect(leaseEnd("2026-12-01")).toBe("2027-07-31");
+    const f = leaseForecast(r, "2026-12-01");
+    // 8 months (Dec-Jul) of 714.99 rent, utilities (40.20 + 125.05) over Aug-Nov = 55.08 a month, plus 125.05 owed.
+    expect([f.monthsLeft, f.rentPerMonth, f.utilitiesPerMonth, f.owedNow, f.total]).toEqual([8, 714.99, 55.08, 125.05, 6285.61]);
   });
 
   it("puts a late bill first in the next move", async () => {

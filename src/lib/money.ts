@@ -72,6 +72,11 @@ function isHousingPayee(t: Pick<Txn, "merchant" | "name">) {
   return housingRe.test(`${t.merchant ?? ""} ${t.name}`);
 }
 
+/** A Zelle/Venmo whose note says it was rent or utilities ("Paid Sam for utilities", "Sam paid back: rent"). */
+export function isRoommateRent(t: Pick<Txn, "name" | "merchant" | "category" | "note">): boolean {
+  return !!t.note && /\b(rent|utilit)/i.test(t.note) && isP2P(t);
+}
+
 /** Rent and tuition are paid from money set aside for them: bills, not spending. */
 const FIXED_DETAILED = new Set(["RENT_AND_UTILITIES_RENT", "GENERAL_SERVICES_EDUCATION"]);
 // Tuition, plus the fees rent-payment portals charge on top of rent.
@@ -91,6 +96,8 @@ export function whyNotCounted(t: Txn): string | null {
   if (t.internal) return "your own transfer";
   // Anything paid to your landlord (HOUSING_PAYEES) is rent or utilities, whatever the bank calls it.
   if (!t.categoryOverride && t.amount > 0 && isHousingPayee(t)) return "rent";
+  // A roommate Zelle/Venmo noted as rent or utilities is your share of rent, not spending.
+  if (isRoommateRent(t)) return "rent";
   if (isRentOrTuition(t)) {
     const isTuition = t.categoryDetailed === "GENERAL_SERVICES_EDUCATION" || /\b(tuition|bursar)\b/i.test(`${t.merchant ?? ""} ${t.name}`);
     return isTuition ? "tuition" : "rent";

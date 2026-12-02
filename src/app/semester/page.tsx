@@ -4,9 +4,9 @@ import { connection } from "next/server";
 import { requirePageSession } from "@/lib/auth";
 import { loadOverview } from "@/lib/overview";
 import { getAllTripCosts, getTrips } from "@/lib/queries";
-import { prettyDate } from "@/lib/dates";
+import { monthLabel, prettyDate } from "@/lib/dates";
 import { usd } from "@/lib/money";
-import { housingBetween, type BillStatus, type Entry } from "@/lib/analytics/housing";
+import { housingBetween, leaseForecast, type BillStatus, type Entry } from "@/lib/analytics/housing";
 import { earned, paidToSchool, recentTerms, schoolName, travel, type Line } from "@/lib/analytics/semester";
 import { HomeSkeleton, PageTitle, Section } from "@/components/charts";
 import { SubmitButton } from "@/components/client";
@@ -37,6 +37,7 @@ async function Semester({ searchParams }: { searchParams: SP }) {
   const current = term.key === terms[0].key;
 
   const rent = housingBetween(o.rent, term.start, term.end);
+  const lease = leaseForecast(o.rent, o.today);
   const schoolLabel = `Paid to ${schoolName()}`;
   const school = paidToSchool(o.txns, o.entries, term);
   const pay = earned(o.txns, o.entries, term);
@@ -112,6 +113,41 @@ async function Semester({ searchParams }: { searchParams: SP }) {
               <span>Paid this semester</span>
               <span className="num">{$(rent.paidTotal)}</span>
             </p>
+          ) : null}
+          {current && lease.monthsLeft > 0 && lease.rentPerMonth > 0 ? (
+            <div className="mt-4 rounded-2xl border-2 border-dashed border-[var(--hair)] p-3 text-sm">
+              <div className="flex justify-between gap-3 font-bold">
+                <span>
+                  Rest of the lease, {monthLabel(`${lease.from}-01`)}–{monthLabel(lease.end)}
+                </span>
+                <span className="num">about {whole(lease.total)}</span>
+              </div>
+              <ul className="mt-1 space-y-0.5 text-ink-2">
+                <li className="flex justify-between gap-3">
+                  <span>
+                    Rent and fees, {lease.monthsLeft} × {$(lease.rentPerMonth)}
+                  </span>
+                  <span className="num">{$(lease.monthsLeft * lease.rentPerMonth)}</span>
+                </li>
+                {lease.utilitiesPerMonth ? (
+                  <li className="flex justify-between gap-3">
+                    <span>
+                      Utilities, {lease.monthsLeft} × about {$(lease.utilitiesPerMonth)}
+                    </span>
+                    <span className="num">{$(lease.monthsLeft * lease.utilitiesPerMonth)}</span>
+                  </li>
+                ) : null}
+                {lease.owedNow ? (
+                  <li className="flex justify-between gap-3">
+                    <span>Bills owed now</span>
+                    <span className="num">{$(lease.owedNow)}</span>
+                  </li>
+                ) : null}
+              </ul>
+              <p className="mt-2 text-xs text-ink-2">
+                Whole lease: about {whole(lease.wholeLease)} ({whole(lease.paidSoFar)} paid so far). Utilities are your average so far; winter heating can push them up.
+              </p>
+            </div>
           ) : null}
           <BillForm bills={o.rent.bills} today={o.today} />
           <EntryForm kind="rent" entries={entriesOf("rent")} today={o.today} title="Add a payment the bank doesn't show" placeholder="First month, paid through roommate" allowNegative />
